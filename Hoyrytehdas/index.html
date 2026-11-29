@@ -238,6 +238,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 .unlic { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; } .unlic img { width: 28px; height: 28px; background: #2a2018; border: 1px solid var(--brass-dark); border-radius: 4px; padding: 2px; }
 #toast div.go { pointer-events: auto; cursor: pointer; border-color: var(--brass-light); }
 .rew { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .rew span { display: inline-flex; align-items: center; gap: 3px; } .rew .ic { width: 18px; height: 18px; }
+.irow.low .c { color: var(--bad); }
 #toast div { background: rgba(20,15,11,.95); border: 1px solid var(--brass); border-radius: 4px; padding: 7px 14px; font-size: 14px; animation: fade 3.2s forwards; }
 @keyframes fade { 0%{opacity:0;transform:translateY(-6px)} 8%{opacity:1;transform:none} 80%{opacity:1} 100%{opacity:0} }
 
@@ -531,7 +532,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
       <kbd>Näkymä</kbd><span>Vaihtaa karttanäkymää: rakennusten tila, höyryverkkojen paine ja (Normaali ja Hullu!) malmivarat. Kortin nimi kertoo nykyisen näkymän</span>
       <kbd>Päivitä</kbd><span>Vedä alue: kuljettimet vaihtuvat pikakuljettimiksi ja koneet päivittyvät seuraavalle tasolle</span>
       <kbd>Liuskat ylhäällä</kbd><span>Opastus, Varasto, Patentit ja Kartta avautuvat laatikoiksi. Napauta liuskaa uudelleen tai karttaa sulkeaksesi. Opastus-liuska näkyy, kunnes opastus on suoritettu tai ohitettu</span>
-      <kbd>Kartta</kbd><span>Napauta tai vedä minikarttaa siirtyäksesi. Karttamerkit: anna nimi ja paina +, niin näkymän keskelle tulee viiri. Luettelosta pääset merkille yhdellä napautuksella</span>
+      <kbd>Kartta</kbd><span>Napauta tai vedä minikarttaa siirtyäksesi, kaksoisnapautus lisää karttamerkin. Karttamerkit: anna nimi ja paina +, niin näkymän keskelle tulee viiri. Luettelosta pääset merkille yhdellä napautuksella</span>
       <kbd>☰-valikko</kbd><span>Loki, ääni päälle tai pois, Tuotekirja ja tuotantolaskuri, Tilastot, Ohjeet, Tallenna ja päävalikko</span>
       <kbd>Grafiikan laatu</kbd><span>Valikko → Asetukset. Tasapainoinen on puhelimen oletus. Säästö kevyin, jos peli nykii tai akku hupenee</span>
       <kbd>Alapalkin kahva</kbd><span>Palkin yläreunan välilehti piilottaa alapalkin, jolloin kartalle jää enemmän tilaa (hyödyllinen vaakatasossa). Valittu työkalu pysyy käytössä ja näkyy kahvassa</span>
@@ -621,7 +622,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
     <div id="bCounts" class="bcounts"></div>
     <h3>Koko pelin tuotanto</h3>
     <div id="allTime" class="alltime"></div>
-    <h3>Saavutukset</h3>
+    <h3>Saavutukset <span class="rate" id="achCount"></span></h3>
     <div id="achList" class="ach"></div>
     <button class="big" data-a="stats">Sulje</button>
   </div>
@@ -675,7 +676,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.37';
+const VERSION = '0.50.38';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -3313,6 +3314,7 @@ function smoke(x, y, col) { particles.push({ x, y, vx: .15 + (Math.random() - .5
 let follow = null;
 function render(fdt) {
   const t = S.time;
+  if (kin) { cam.x += kin.vx * fdt; cam.y += kin.vy * fdt; const f = Math.exp(-fdt * 4); kin.vx *= f; kin.vy *= f; if (Math.hypot(kin.vx, kin.vy) < .5) kin = null; }
   if (follow) { if ((follow.t === 'train' && !trains.includes(follow)) || (follow.t === 'zep' && !zeps.includes(follow))) follow = null; else { const fx = follow.rx ?? follow.fx; let fy = follow.ry ?? follow.fy;
     if (isCompact() && !$('info').hidden) { const top = $('info').getBoundingClientRect().top, tH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topH')) || 52; fy -= ((tH + 40 + top) / 2 - CH / 2) / cam.z; } // keep it above the info sheet
     cam.x += (fx - cam.x) * Math.min(1, fdt * 6 || .2); cam.y += (fy - cam.y) * Math.min(1, fdt * 6 || .2); } }
@@ -3605,6 +3607,10 @@ function render(fdt) {
   }
   // pulsing orange arrow on machines whose output is jammed
   { const pa = .5 + .5 * Math.sin(performance.now() / 180); for (const o of blist) if (o.st === 'blocked' && o.d != null && vis(o) && o.t !== 'splitter' && o.t !== 'smartsplit') { const w = o.w || 1; g.save(); g.translate(o.x + w / 2, o.y + w / 2); g.scale(w, w); g.globalAlpha = .4 + .6 * pa; arrow(o.d, '#f08a3a'); g.restore(); } }
+  // progress rings in the top-left corner of furnaces, saws and factory halls
+  if (z >= 20) for (const o of blist) { if (!(o.t === 'smelter' || o.t === 'smelter2' || o.t === 'saw' || o.t === 'assembler2') || !o.cur || !(o.prog > 0) || !vis(o)) continue;
+    const w = o.w || 1, rr2 = w > 1 ? .2 : .11, cx = o.x + rr2 + .08, cy = o.y + rr2 + .08;
+    circle(cx, cy, rr2); g.fillStyle = 'rgba(20,14,10,.75)'; g.fill(); g.beginPath(); g.arc(cx, cy, rr2 - .02, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, o.prog)); g.lineWidth = w > 1 ? .06 : .04; g.strokeStyle = '#9fdc7a'; g.stroke(); }
   // machines that make the product under the cursor in a panel
   { const hi = tipItemEl && !$('tip').hidden ? tipItemEl.dataset.item : null;
     if (hi) { const pulse = .55 + .45 * Math.sin(performance.now() / 200); g.strokeStyle = `rgba(159,220,122,${pulse})`; g.lineWidth = .08;
@@ -3953,7 +3959,8 @@ function renderInv() {
   const keys = Object.keys(ITEMS).filter(k => S.inv[k] > 0), so = PREF.invSort || 'def';
   if (so === 'count') keys.sort((a, b) => S.inv[b] - S.inv[a]); else if (so === 'name') keys.sort((a, b) => ITEMS[a].n.localeCompare(ITEMS[b].n, 'fi'));
   { const sb = $('invSortBtn'), t2 = 'Järjestys: ' + ({ def: 'oletus', count: 'määrä', name: 'nimi' })[so]; if (sb && sb.textContent !== t2) sb.textContent = t2; }
-  let h = keys.length ? keys.map(k => { const r = delivRate(k); return `<div class="irow" data-item="${k}">${icon(k)}<span class="n">${ITEMS[k].n}${r ? ` <span class="rate">+${r}/min</span>` : ''}</span><span class="c">${fmt(S.inv[k])}</span></div>`; }).join('') : '<div class="empty">Varasto on tyhjä.</div>';
+  let h = keys.length ? keys.map(k => { const r = delivRate(k), net = rateOf(k, 'c') - rateOf(k, 'p'), left = net > .05 ? S.inv[k] / net : Infinity, low = left < 2;
+    return `<div class="irow${low ? ' low' : ''}" data-item="${k}">${icon(k)}<span class="n">${ITEMS[k].n}${low ? ` <span class="lack">loppuu ~${fmtDur(left * 60)}</span>` : r ? ` <span class="rate">+${r}/min</span>` : ''}</span><span class="c">${fmt(S.inv[k])}</span></div>`; }).join('') : '<div class="empty">Varasto on tyhjä.</div>';
   setHTML($('invList'), h);
   }
   let c = '';
@@ -4582,6 +4589,7 @@ function renderStats() {
   { const m = S.made || {}, ks = Object.keys(m).filter(k => m[k] > 0).sort((a, b) => m[b] - m[a]).slice(0, 10), mx = ks.length ? m[ks[0]] : 1;
     setHTML($('allTime'), ks.length ? ks.map(k => `<div class="irow" data-item="${k}">${icon(k)}<span class="n">${ITEMS[k].n}<i class="atbar" style="width:${Math.max(2, m[k] / mx * 100)}%"></i></span><span class="c">${fmt(m[k])}</span></div>`).join('') : '<div class="empty">Ei vielä tuotantoa.</div>'); }
   S.ach = S.ach || {};
+  { const got = ACH.filter(a => S.ach[a.id] != null).length; $('achCount').textContent = `${got} / ${ACH.length}`; }
   $('achList').innerHTML = ACH.map(a => `<div class="${S.ach[a.id] != null ? 'got' : ''}"><b>${a.n}</b><span>${a.d}</span><small>${S.ach[a.id] != null ? 'Saavutettu ' + fmtTime(S.ach[a.id]) : 'Ei vielä'}</small></div>`).join('');
   const ser = series();
   const rows = Object.keys(ITEMS).filter(k => (S.inv[k] || 0) > 0 || ser.some(b => b && (b.p[k] || b.c[k])));
@@ -4820,7 +4828,7 @@ function clickTile(t, mods) {
 
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => {
-  commitGrp(); closeTopMenu(); $('alertPop').hidden = true; if (isCompact()) closeDrawers();
+  kin = null; commitGrp(); closeTopMenu(); $('alertPop').hidden = true; if (isCompact()) closeDrawers();
   cv.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   $('tip').hidden = true;
@@ -4920,7 +4928,9 @@ cv.addEventListener('pointermove', e => {
   if (!drag) return;
   if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
   if (drag.mode === 'pan') {
-    cam.x = drag.cx - (e.clientX - drag.sx) / cam.z; cam.y = drag.cy - (e.clientY - drag.sy) / cam.z;
+    const nx = drag.cx - (e.clientX - drag.sx) / cam.z, ny = drag.cy - (e.clientY - drag.sy) / cam.z, now = performance.now(), dtm = Math.max(1, now - (drag.lt || now - 16)) / 1000;
+    drag.vx = (drag.vx || 0) * .6 + (nx - cam.x) / dtm * .4; drag.vy = (drag.vy || 0) * .6 + (ny - cam.y) / dtm * .4; drag.lt = now;
+    cam.x = nx; cam.y = ny;
   } else if (drag.mode === 'rect' || drag.mode === 'rectRemove' || drag.mode === 'rectUp') {
     drag.b = t;
   } else if (drag.mode === 'remove') {
@@ -4944,7 +4954,9 @@ cv.addEventListener('pointermove', e => {
     drag.last = t;
   }
 });
+let kin = null;
 function endPointer(e) {
+  if (drag && drag.mode === 'pan' && drag.moved && !pinch && drag.lt && performance.now() - drag.lt < 80 && Math.hypot(drag.vx || 0, drag.vy || 0) > 2) kin = { vx: drag.vx * .55, vy: drag.vy * .55 };
   pointers.delete(e.pointerId);
   if (pinch) { if (pointers.size < 2) pinch = null; drag = null; return; }
   if (drag && drag.lpT) clearTimeout(drag.lpT);
@@ -5164,6 +5176,8 @@ function miniJump(e) {
 miniC.addEventListener('pointerdown', e => { miniC.setPointerCapture(e.pointerId); miniJump(e); miniC._drag = true; });
 miniC.addEventListener('pointermove', e => { if (miniC._drag) miniJump(e); });
 miniC.addEventListener('pointerup', () => { miniC._drag = false; });
+miniC.addEventListener('dblclick', e => { const r = miniC.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H);
+  const ms = S.marks = S.marks || []; if (ms.length >= 20) { toast('Enintään 20 karttamerkkiä'); return; } ms.push({ x, y, n: `Merkki ${ms.length + 1}` }); toast(`Karttamerkki lisätty (${x}, ${y}). Nimeä se karttamerkkiluettelosta.`); sfx('place'); renderMarks(); save(); });
 
 let actx = null, muted = false, lastSfx = {};
 try { muted = localStorage.getItem('hoyrytehdas-mute') === '1'; } catch (e) {}
