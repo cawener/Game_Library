@@ -233,6 +233,9 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 .bcounts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; } .bcounts span { display: inline-flex; align-items: center; gap: 5px; } .bcounts img { width: 20px; height: 20px; } .bcounts b { color: var(--brass-light); }
 .slot.bpslot { grid-template-columns: auto 1fr auto auto; } .bpth { width: 56px; height: 56px; border: 1px solid var(--brass-dark); border-radius: 3px; image-rendering: pixelated; }
 .invsort { display: flex; justify-content: flex-end; margin: -2px 0 4px; } .invsort .sbtn { font-size: 11px; padding: 2px 8px; }
+#statTbl th.sorted { color: var(--brass-light); } #statTbl th.sorted::after { content: ' \25BE'; }
+.unlic { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; } .unlic img { width: 28px; height: 28px; background: #2a2018; border: 1px solid var(--brass-dark); border-radius: 4px; padding: 2px; }
+#toast div.go { pointer-events: auto; cursor: pointer; border-color: var(--brass-light); }
 #toast div { background: rgba(20,15,11,.95); border: 1px solid var(--brass); border-radius: 4px; padding: 7px 14px; font-size: 14px; animation: fade 3.2s forwards; }
 @keyframes fade { 0%{opacity:0;transform:translateY(-6px)} 8%{opacity:1;transform:none} 80%{opacity:1} 100%{opacity:0} }
 
@@ -669,7 +672,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.34';
+const VERSION = '0.50.35';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -720,7 +723,7 @@ function depleteTile(i) {
   const x = i % W, y = (i / W) | 0, was = ore[i];
   ore[i] = 0; tintC = null; invalidateChunk(x, y); miniBase = null;
   for (let k = 0; k < 6; k++) particles.push({ x: x + .5, y: y + .5, vx: (Math.random() - .5) * 1.2, vy: -Math.random(), life: 0, max: .8, r: .1, col: 'rgba(150,130,100,' });
-  if (grid[i] && performance.now() - (depleteTile.t || 0) > 3000) { toast(`${was === 6 ? 'Öljylähde' : 'Esiintymä'} ehtyi: rakenna ${was === 6 ? 'pumppu' : 'pora'} uuteen paikkaan`); depleteTile.t = performance.now(); }
+  if (grid[i] && performance.now() - (depleteTile.t || 0) > 3000) { toast(`${was === 6 ? 'Öljylähde' : 'Esiintymä'} ehtyi: rakenna ${was === 6 ? 'pumppu' : 'pora'} uuteen paikkaan`, { x, y }); depleteTile.t = performance.now(); }
 }
 // A drill mines its own tile first, then tiles of the same ore within its reach
 function drillTiles(b) {
@@ -1954,7 +1957,7 @@ function expTick() {
     S.fame = (S.fame || 0) + e.fame; S.expDone = (S.expDone || 0) + 1;
     let found = [];
     if (e.ore && S.diff && S.diff !== 'sandbox') for (let n = 0; n < e.ore; n++) { const f = spawnOrePatch(); if (f) found.push(ITEMS[f].n.toLowerCase()); }
-    toast(`Retkikunta palasi: ${e.n}. Palkkio varastossa, maine +${e.fame}.${found.length ? ` Uusia esiintymiä: ${found.join(', ')}.` : ''}`);
+    toast(`Retkikunta palasi: ${e.n}. Palkkio varastossa, maine +${e.fame}.${found.length ? ` Uusia esiintymiä: ${found.join(', ')}.` : ''}`, found.length ? S.lastFound : null);
     sfx('patent'); flashT = .4; renderGoal(); renderInv();
   }
 }
@@ -3589,6 +3592,9 @@ function render(fdt) {
       g.fillStyle = P.cream; uText(m.n, px + .16, py - .5, fs, '700 {} Cinzel, Georgia, serif');
     }
   }
+  // steam network of the selected building, drawn after all buildings so nothing covers it
+  { const sb = selected; if (sb && sb.x != null && sb.net != null && conducts(sb) && nets[sb.net]) { g.strokeStyle = 'rgba(120,200,240,.6)'; g.lineWidth = .05; g.setLineDash([.12, .08]);
+      for (const o of blist) if (o !== sb && o.net === sb.net && vis(o)) { rr(o.x + .06, o.y + .06, (o.w || 1) - .12, (o.h || 1) - .12, .08); g.stroke(); } g.setLineDash([]); } }
   // problem badges above machines (always visible, like the T overlay but only for trouble)
   if (z >= 14 && !overlay) {
     const pulse = .7 + .3 * Math.sin(t * 5);
@@ -3823,9 +3829,9 @@ document.addEventListener('pointerover', e => {
   if (tipItemEl) { tipItemEl = null; if (!(e.target.closest && e.target.closest('[data-tool]'))) $('tip').hidden = true; }
 });
 const msgLog = [];
-function toast(msg) { msgLog.push({ t: S ? S.time : 0, msg }); if (msgLog.length > 100) msgLog.shift(); if (!$('logM').hidden) renderLog(); toast2(msg); }
+function toast(msg, at) { msgLog.push({ t: S ? S.time : 0, msg }); if (msgLog.length > 100) msgLog.shift(); if (!$('logM').hidden) renderLog(); toast2(msg, at); }
 function renderLog() { $('logList').innerHTML = msgLog.length ? msgLog.slice().reverse().map(m => `<div class="lg"><span>${fmtTime(m.t)}</span>${m.msg.replace(/</g, '&lt;')}</div>`).join('') : '<div class="empty">Ei viestejä vielä.</div>'; }
-function toast2(msg) { const d = document.createElement('div'); d.textContent = msg; $('toast').appendChild(d); setTimeout(() => d.remove(), 3300); }
+function toast2(msg, at) { const d = document.createElement('div'); d.textContent = msg; if (at) { d.className = 'go'; d.title = 'Näytä kartalla'; d.textContent += ' ›'; d.addEventListener('pointerdown', e => { e.stopPropagation(); cam.x = at.x + .5; cam.y = at.y + .5; d.remove(); }); } $('toast').appendChild(d); setTimeout(() => d.remove(), at ? 5000 : 3300); }
 function setHTML(el, h) { if (el._h !== h) { el.innerHTML = h; el._h = h; } }
 
 const CAT_KEYS = ['Z', 'X', 'C', 'V', 'B', 'N', 'M'];
@@ -4051,7 +4057,7 @@ function renderGoal() {
       const have = S.inv[k] || 0, need = p.cost[k], f = Math.min(1, have / need), r = delivRate(k);
       h += `<div class="req" data-item="${k}">${icon(k)}<span>${ITEMS[k].n}${r ? ` <span class="rate">+${r}/min</span>` : ''}</span><span>${fmt(Math.min(have, need))} / ${need}</span><div class="bar"><i class="${f >= 1 ? 'done' : ''}" style="width:${f * 100}%"></i></div></div>`;
     }
-    h += `<div class="unl">Avaa: ${p.unl}</div>`;
+    { const nb = Object.keys(BUILD).filter(k => BUILD[k].lvl === S.level + 1 && TURL[k]); h += `<div class="unl">Avaa: ${p.unl}</div>` + (nb.length ? `<div class="unlic">${nb.map(k => `<img src="${TURL[k]}" alt="${BUILD[k].n}" title="${BUILD[k].n}">`).join('')}</div>` : ''); }
     h += `<button class="big" data-a="patent" ${canAfford(p.cost) ? '' : 'disabled'}>Hae patenttia</button>`;
   }
   const nsv = SURVEY.find(sv => sv.r > regionR());
@@ -4286,6 +4292,7 @@ function renderInfo() {
   if (b.t && BUILD[b.t] && b.t !== 'train') { const has = Object.keys(cfgOfB(b)).length > 0, can = cfgClip && CFG_FAMILY(cfgClip.t) === CFG_FAMILY(b.t);
     if (has || can) h += `<div class="acts">${has ? '<button class="sbtn" data-a="cfgCopy">Kopioi asetukset</button>' : ''}${can ? '<button class="sbtn" data-a="cfgPaste">Liitä asetukset</button>' : ''}</div>`; }
   if (OFFABLE(b.t)) h += `<div class="acts"><button class="sbtn${b.off ? ' on' : ''}" data-a="offTog">${b.off ? '&#9654; Käynnistä' : '&#10074;&#10074; Pysäytä'} (P)</button></div>`;
+  if (b.t !== 'hq' && b.t !== 'train' && b.t !== 'zep' && BUILD[b.t] && unlocked(b.t)) h += `<div class="acts"><button class="sbtn" data-a="pipette">Rakenna samanlainen</button></div>`;
   if (b.t !== 'hq') h += `<div class="acts">${b.t === 'train' || b.t === 'rail' || b.t === 'pipe' || b.t === 'tunnel' ? '' : '<button class="sbtn" data-a="rot">Käännä (R)</button>'}<button class="sbtn" data-a="del">Pura</button></div>`;
   setHTML($('info'), fillKeys(h));
 }
@@ -4331,6 +4338,8 @@ function doAction(el) {
     case 'rename': doRename(); return;
     case 'cdecline': if (S.contract) { toast(`Tilaus hylätty: ${lc(S.contract.i)}`); S.contract = null; S.nextEv = S.time + 60; renderGoal(); } return;
     case 'invSort': { const o = ['def', 'count', 'name']; PREF.invSort = o[(o.indexOf(PREF.invSort || 'def') + 1) % 3]; savePrefs(); renderInv(); return; }
+    case 'statSort': PREF.statSort = +el.dataset.v; savePrefs(); renderStats(); return;
+    case 'pipette': if (b && BUILD[b.t] && unlocked(b.t)) { rot = b.d; const t2 = b.t; closeInfo(); if (tool !== t2) selectTool(t2); toast(`${BUILD[t2].n} valittu samaan suuntaan`); } return;
     case 'zoom': { const f = +el.dataset.v > 0 ? 1.35 : 1 / 1.35; cam.z = Math.max(14, Math.min(80, cam.z * f)); return; }
     case 'secTog': { const id = el.dataset.v, a2 = PREF.secClosed = PREF.secClosed || [], i2 = a2.indexOf(id); if (i2 >= 0) a2.splice(i2, 1); else a2.push(id); savePrefs(); $('goalBody')._h = null; renderGoal(); return; }
     case 'trade': doTrade(+el.dataset.v); return;
@@ -4551,6 +4560,9 @@ function renderStats() {
   $('achList').innerHTML = ACH.map(a => `<div class="${S.ach[a.id] != null ? 'got' : ''}"><b>${a.n}</b><span>${a.d}</span><small>${S.ach[a.id] != null ? 'Saavutettu ' + fmtTime(S.ach[a.id]) : 'Ei vielä'}</small></div>`).join('');
   const ser = series();
   const rows = Object.keys(ITEMS).filter(k => (S.inv[k] || 0) > 0 || ser.some(b => b && (b.p[k] || b.c[k])));
+  { const sc = PREF.statSort || 0, key = [k => ITEMS[k].n, k => -rateOf(k, 'p'), k => -rateOf(k, 'c'), k => -(S.inv[k] || 0), k => -ser.reduce((a, b) => a + (b && b.p[k] || 0), 0)][sc] || (k => 0);
+    if (sc) rows.sort((a, b) => key(a) - key(b)); else rows.sort((a, b) => key(a).localeCompare(key(b), 'fi'));
+    const ths = $('statTbl').tHead.rows[0].cells; for (let i = 0; i < ths.length; i++) { const th = ths[i]; if (!th.dataset.a) { th.dataset.a = 'statSort'; th.dataset.v = i; th.style.cursor = 'pointer'; th.title = 'Lajittele'; } th.classList.toggle('sorted', i === sc); } }
   const f = v => v >= 100 ? Math.round(v) : v.toFixed(1).replace('.', ',');
   const body = rows.length ? rows.map(k => {
     const pr = rateOf(k, 'p'), co = rateOf(k, 'c');
