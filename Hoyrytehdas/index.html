@@ -217,7 +217,8 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 #bhint small { display: block; font-size: 12px; color: var(--parchment); opacity: .8; }
 #bhint button { min-width: 40px; height: 36px; font-size: 18px; padding: 0 8px; }
 #pins { position: fixed; z-index: 4; top: calc(var(--topH, 64px) + 10px); right: calc(max(10px, env(safe-area-inset-right, 0px)) + 300px); display: flex; flex-direction: column; gap: 4px; }
-#pins button { display: grid; grid-template-columns: 20px auto auto; gap: 6px; align-items: center; padding: 4px 9px; background: rgba(20,15,11,.9); border: 1px solid var(--brass-dark); border-radius: 4px; color: var(--parchment); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; text-align: left; }
+#pins .cu { color: #e0a070; } #pins .nt { font-weight: 700; } #pins .nt.neg { color: var(--bad); } #pins .nt.pos { color: var(--ok); }
+#pins button { display: grid; grid-template-columns: 20px auto auto auto auto; gap: 6px; align-items: center; padding: 4px 9px; background: rgba(20,15,11,.9); border: 1px solid var(--brass-dark); border-radius: 4px; color: var(--parchment); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; text-align: left; }
 #pins button .ic { width: 18px; height: 18px; }
 #pins .r { color: var(--ok); } #pins .r.z { color: var(--muted); } #pins .c { color: var(--muted); }
 .recent { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; flex-shrink: 0; align-content: center; }
@@ -236,6 +237,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 #statTbl th.sorted { color: var(--brass-light); } #statTbl th.sorted::after { content: ' \25BE'; }
 .unlic { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; } .unlic img { width: 28px; height: 28px; background: #2a2018; border: 1px solid var(--brass-dark); border-radius: 4px; padding: 2px; }
 #toast div.go { pointer-events: auto; cursor: pointer; border-color: var(--brass-light); }
+.rew { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .rew span { display: inline-flex; align-items: center; gap: 3px; } .rew .ic { width: 18px; height: 18px; }
 #toast div { background: rgba(20,15,11,.95); border: 1px solid var(--brass); border-radius: 4px; padding: 7px 14px; font-size: 14px; animation: fade 3.2s forwards; }
 @keyframes fade { 0%{opacity:0;transform:translateY(-6px)} 8%{opacity:1;transform:none} 80%{opacity:1} 100%{opacity:0} }
 
@@ -552,6 +554,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
       <kbd>Q</kbd><span>Pipetti: osoita rakennusta ja paina Q valitaksesi saman rakennuksen ja suunnan. Uudelleen painettuna tyhjentää valinnan</span>
       <kbd>P</kbd><span>Pysäytä tai käynnistä osoitettu tai avattu kone. Pysäytetty kone ei kuluta höyryä eikä raaka-aineita</span>
       <kbd>F</kbd><span>Kamera seuraa avattua junaa tai ilmalaivaa (uudelleen painettuna lopettaa)</span>
+      <kbd>Tab</kbd><span>Seuraava alapalkin luokka (Shift+Tab edellinen)</span>
       <kbd>Esc</kbd><span>Tyhjennä valinta</span>
       <kbd>Ctrl + Z</kbd><span>Kumoa viimeisin rakentaminen tai purku</span>
       <kbd>Osoita</kbd><span>Tyhjällä kädellä hiiren alla olevan kohteen tiedot näkyvät leijuvassa ruudussa</span>
@@ -672,7 +675,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.36';
+const VERSION = '0.50.37';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -3224,6 +3227,7 @@ function drawB(b, t, alpha) {
   g.save(); g.translate(b.x + w / 2, b.y + w / 2);
   if (alpha < 1) g.globalAlpha = alpha;
   DRAW[b.t](b, t); finishFx(b.t);
+  if (b.up > 1) { const w2 = (b.w || 1) / 2 - .03; rr(-w2, -w2, w2 * 2, w2 * 2, .1); g.lineWidth = .05; g.strokeStyle = b.up >= 3 ? 'rgba(240,200,90,.9)' : 'rgba(200,210,220,.85)'; g.stroke(); if (b.up >= 3) { g.lineWidth = .02; g.strokeStyle = 'rgba(255,240,180,.6)'; rr(-w2 + .05, -w2 + .05, w2 * 2 - .1, w2 * 2 - .1, .08); g.stroke(); } }
   if (b.up > 1) for (let l = 1; l < b.up; l++) { circle(-.36 + (l - 1) * .13, -.36, .05); g.fillStyle = P.brassL; g.fill(); g.strokeStyle = P.brassD; g.lineWidth = .02; g.stroke(); }
   g.restore();
 }
@@ -3834,7 +3838,8 @@ function itemUses(k) {
 }
 function itemInfoHTML(k) {
   const src = itemSources(k), use = itemUses(k);
-  return `<b>${ITEMS[k].n}</b>${S.inv[k] ? ` <span class="rate">· varastossa ${fmt(S.inv[k])}</span>` : ''}
+  const pr = rateOf(k, 'p'), cr = rateOf(k, 'c');
+  return `<b>${ITEMS[k].n}</b>${S.inv[k] ? ` <span class="rate">· varastossa ${fmt(S.inv[k])}</span>` : ''}${pr || cr ? `<div class="rate">Nyt: tuotanto ${fmtR(pr)}/min · kulutus ${fmtR(cr)}/min</div>` : ''}
     ${src.length ? `<div class="ih">Mistä saa</div>${src.map(x => `<div class="il">${x}</div>`).join('')}` : ''}
     ${use.length ? `<div class="ih">Käyttö</div>${use.map(x => `<div class="il">${x}</div>`).join('')}` : ''}`;
 }
@@ -3965,7 +3970,7 @@ function renderInv() {
 function renderPins() {
   const el = $('pins'), ps = S.pins || [];
   if (!ps.length) { if (!el.hidden) el.hidden = true; return; }
-  const h = ps.map(k => { const r = rateOf(k, 'p'); return `<button data-a="pinOpen" data-v="${k}" title="${ITEMS[k].n}: tuotanto minuutissa ja varastossa">${icon(k)}<span class="r${r ? '' : ' z'}">${r ? '+' + (r < 10 ? r.toFixed(1) : Math.round(r)) : '0'}/min</span><span class="c">${fmt(S.inv[k] || 0)}</span></button>`; }).join('');
+  const h = ps.map(k => { const r = rateOf(k, 'p'), c = rateOf(k, 'c'), n = r - c; return `<button data-a="pinOpen" data-v="${k}" title="${ITEMS[k].n}: tuotanto / kulutus minuutissa, erotus ja varastossa">${icon(k)}<span class="r${r ? '' : ' z'}">+${fmtR(r)}</span><span class="cu">−${fmtR(c)}</span><span class="nt ${n < -.05 ? 'neg' : n > .05 ? 'pos' : ''}">${n >= 0 ? '+' : '−'}${fmtR(Math.abs(n))}/min</span><span class="c">${fmt(S.inv[k] || 0)}</span></button>`; }).join('');
   setHTML(el, h); el.hidden = false;
 }
 function delivRate(item) { let n = 0; for (const d of deliv) if (d.i === item) n++; return n; }
@@ -4047,7 +4052,7 @@ function renderGoal() {
     const f = c.got / c.n;
     h += `<div class="contract"><h3>Tilaus · ${fmtTime(Math.max(0, c.end - S.time))} jäljellä</h3><div class="req" data-item="${c.i}">${icon(c.i)}<span>${ITEMS[c.i].n}</span><span>${c.got} / ${c.n}</span><div class="bar"><i style="width:${f * 100}%"></i></div></div>`;
     const md = c.mode || 'half';
-    h += `<div class="rate">Palkkio: ${Object.keys(c.rew).map(k => `${c.rew[k]} ${ITEMS[k].n.toLowerCase()}`).join(', ')}.</div>`;
+    h += `<div class="rate rew">Palkkio: ${Object.keys(c.rew).map(k => `<span data-item="${k}">${icon(k)}${c.rew[k]}</span>`).join(' ')}</div>`;
     const fromInv = Math.min(S.inv[c.i] || 0, c.n - c.got);
     h += `<button class="sbtn" data-a="cdecline" style="float:right" title="Hylkää tilaus: uusi tarjotaan pian">Hylkää</button>`;
     h += `<button class="sbtn cfill" data-a="cfill" ${fromInv > 0 ? '' : 'disabled'}>${fromInv > 0 ? `Toimita varastosta ${fromInv} × ${lc(c.i)}` : `Varastossa ei ole: ${lc(c.i)}`}</button>`;
@@ -5000,6 +5005,7 @@ window.addEventListener('keydown', e => {
   else if (k === 'k') toggleBook();
   else if (k === 't') { setOverlay((overlay + 1) % (S.diff && S.diff !== 'sandbox' ? 4 : 3)); renderTools(); }
   else if (k === 'f' && selected && (selected.t === 'train' || selected.t === 'zep')) { follow = follow === selected ? null : selected; toast(follow ? 'Kamera seuraa (F lopettaa)' : 'Seuraaminen lopetettu'); renderInfo(); }
+  else if (k === 'tab') { e.preventDefault(); const ids = CATS.filter(c => c.tools.some(unlocked)).map(c => c.id).concat('tools'), i = ids.indexOf(curCat); curCat = ids[(i + (e.shiftKey ? ids.length - 1 : 1)) % ids.length]; renderTools(); }
   else if (k === 'p') { const bb = selected && selected.t ? selected : (hover && inB(hover.x, hover.y) ? grid[idx(hover.x, hover.y)] : null); if (bb && OFFABLE(bb.t)) { bb.off = !bb.off; sfx('place'); toast(`${BUILD[bb.t].n}: ${bb.off ? 'pysäytetty' : 'käynnissä'}`); if (selected === bb) renderInfo(); } }
   else if (k === 'u') selectTool('upgrade');
   else if (k === 'o') { $('logM').hidden = false; renderLog(); }
