@@ -230,6 +230,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 .sech .secs { flex: 1; font-family: var(--body); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--muted); text-align: right; }
 .sech .secc { color: var(--brass); }
 .alltime .n { position: relative; } .alltime .atbar { position: absolute; left: 0; bottom: -2px; height: 3px; background: var(--brass-dark); border-radius: 2px; }
+.bcounts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; } .bcounts span { display: inline-flex; align-items: center; gap: 5px; } .bcounts img { width: 20px; height: 20px; } .bcounts b { color: var(--brass-light); }
 #toast div { background: rgba(20,15,11,.95); border: 1px solid var(--brass); border-radius: 4px; padding: 7px 14px; font-size: 14px; animation: fade 3.2s forwards; }
 @keyframes fade { 0%{opacity:0;transform:translateY(-6px)} 8%{opacity:1;transform:none} 80%{opacity:1} 100%{opacity:0} }
 
@@ -606,6 +607,8 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
     <div class="legend"><span><i style="background:#b48420"></i>Tuotantokyky</span><span><i style="background:#2f9ccf"></i>Kulutus</span></div>
     <div class="chartwrap"><canvas id="steamChart" aria-label="Höyryn tuotantokyky ja kulutus kymmenen minuutin ajalta"></canvas><div id="chartTip" hidden></div></div>
     <div class="tblwrap"><table id="statTbl"><thead><tr><th>Tuote</th><th>Tuotanto/min</th><th>Kulutus/min</th><th>Varastossa</th><th>Tuotanto, 10 min</th></tr></thead><tbody></tbody></table></div>
+    <h3>Rakennukset</h3>
+    <div id="bCounts" class="bcounts"></div>
     <h3>Koko pelin tuotanto</h3>
     <div id="allTime" class="alltime"></div>
     <h3>Saavutukset</h3>
@@ -661,7 +664,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.32';
+const VERSION = '0.50.33';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -1286,7 +1289,7 @@ function place(t, x, y, d, quiet, ghostOk) {
   if (t !== 'train' && t !== 'zep') { const sz = BUILD[t].size || 1; let got = 0; for (let yy = 0; yy < sz; yy++) for (let xx = 0; xx < sz; xx++) got += fellAt(x + xx, y + yy, 2); if (got) sfx('chop'); }
   rec({ o: 'p', t, x, y });
   if (ghostAt(x, y)) dropGhost(ghostAt(x, y));
-  sfx(isBoiler({ t }) ? 'steam' : 'place');
+  sfx(isBoiler({ t }) ? 'steam' : 'place'); buzz(8);
   if (t === 'train') { trains.push(makeTrain(x, y)); return true; }
   if (t === 'zep') { const m = grid[idx(x, y)]; zeps.push({ t: 'zep', fx: m.x + 1, fy: m.y + 1, ang: 0, tgt: m.sid, st: m.mode, inv: {}, n: 0, wait: 0, tmr: 0, zid: (S.zid = (S.zid || 0) + 1) }); return true; }
   if (t === 'upipe') d = upipeDir(x, y, d);
@@ -1366,7 +1369,7 @@ function removeAt(x, y) {
   if (b.t === 'tunnel') relinkTunnels();
   if (selected === b) closeInfo();
   puff(b.x + 0.5, b.y + 0.5, 4, 'rgba(160,140,110,');
-  sfx('remove');
+  sfx('remove'); buzz(15);
 }
 
 /* =========================================================
@@ -1496,7 +1499,7 @@ function doTrade(i) {
   S.tradeUsed = S.tradeUsed && S.tradeUsed.per === per ? S.tradeUsed : { per, n: [0, 0, 0] };
   if (S.tradeUsed.n[i] >= TRADE_USES) { toast('Tämä tarjous on käytetty loppuun'); return; }
   if ((S.inv[o.give] || 0) < o.gAmt) { toast('Varastossa ei ole tarpeeksi'); sfx('error'); return; }
-  S.inv[o.give] -= o.gAmt; if (!S.inv[o.give]) delete S.inv[o.give]; give(o.get, o.getAmt); S.tradeUsed.n[i]++;
+  S.trades = (S.trades || 0) + 1; S.inv[o.give] -= o.gAmt; if (!S.inv[o.give]) delete S.inv[o.give]; give(o.get, o.getAmt); S.tradeUsed.n[i]++;
   sfx('craft'); toast(`Vaihdettu ${o.gAmt} × ${lc(o.give)} → ${o.getAmt} × ${lc(o.get)}`); renderGoal(); renderInv();
 }
 function tradeHTML() {
@@ -1560,6 +1563,7 @@ function bucket() {
   if (!bk) { bk = { p: {}, c: {}, sup: 0, dem: 0, n: 0 }; stats.set(id, bk); for (const k of stats.keys()) if (k < id - 60) stats.delete(k); }
   return bk;
 }
+function buzz(ms) { if (lastPT === 'touch' && navigator.vibrate && PREF.haptic !== false) try { navigator.vibrate(ms); } catch (e) {} }
 function rateMark(b, k) { if (b._t0 == null) b._t0 = S.time; const q = b._rq || (b._rq = []); q.push(S.time, k); while (q.length && q[0] < S.time - 60) q.splice(0, 2); }
 const fmtR = v => v >= 10 ? String(Math.round(v)) : v.toFixed(1).replace('.', ',');
 const fmtDur = sec => sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.round(sec % 3600 / 60)} min` : sec >= 60 ? `${Math.round(sec / 60)} min` : `${Math.max(1, Math.round(sec))} s`;
@@ -1701,7 +1705,7 @@ UPD.inserter = (b, dt) => {
   const src = inB(sx, sy) ? grid[idx(sx, sy)] : null;
   if (!src) { b.st = 'idle'; return; }
   const pushFront = R === 1 ? pushFrontG : (bb, it) => insertAt(bb.x + DX[bb.d] * R, bb.y + DY[bb.d] * R, it, bb.d, bb);
-  const moved = () => { b.tm = .6 / UP_SPEED[upl(b)]; b._sw = 1; b.st = 'work'; };
+  const moved = () => { b.tm = .6 / UP_SPEED[upl(b)]; b._sw = 1; b.st = 'work'; rateMark(b, 1); };
   if (src.items) {
     const seen = new Set();
     for (let j = 0; j < src.items.length; j++) {
@@ -1987,7 +1991,12 @@ const ACH = [
   { id: 'aurora', n: 'Aurora', d: 'Nosta Aurora telakalta.', ok: () => (S.ships || 0) >= 1 },
   { id: 'fleet', n: 'Ilmalaivasto', d: 'Rakenna kolme ilmalaivaa.', ok: () => (S.ships || 0) >= 3 },
   { id: 'explorer', n: 'Tutkimusmatkailija', d: 'Palaa kymmeneltä retkeltä.', ok: () => (S.expDone || 0) >= 10 },
-  { id: 'baron', n: 'Höyryparoni', d: 'Kerää 40 mainetta.', ok: () => (S.fame || 0) >= 40 },
+  { id: 'trader', n: 'Kauppias', d: 'Tee 10 vaihtokauppaa kauppahuoneessa.', ok: () => (S.trades || 0) >= 10 },
+  { id: 'beltline', n: 'Hihnamestari', d: 'Rakenna 200 kuljetinta.', ok: () => blist.filter(b => b.t === 'belt' || b.t === 'fastbelt').length >= 200 },
+  { id: 'scholar', n: 'Kiltamestari', d: 'Tutki yhteensä 10 tasoa insinöörikillassa.', ok: () => RESEARCH.reduce((a, r) => a + resLv(r.id), 0) >= 10 },
+  { id: 'week', n: 'Viikon urakka', d: 'Pidä tehdas käynnissä seitsemän päivää.', ok: () => !S.noNight && dayNo() >= 8 },
+  { id: 'namer', n: 'Kartanpiirtäjä', d: 'Lisää viisi karttamerkkiä.', ok: () => (S.marks || []).length >= 5 },
+  { id: 'steambaron', n: 'Höyryparoni', d: 'Kerää 40 mainetta.', ok: () => (S.fame || 0) >= 40 },
   { id: 'normalWin', n: 'Laakson insinööri', d: 'Nosta Aurora Normaalilla vaikeustasolla.', ok: () => (S.ships || 0) >= 1 && S.diff === 'normal' },
   { id: 'hardWin', n: 'Hullu kaivosmies', d: 'Nosta Aurora Hullu!-vaikeustasolla.', ok: () => (S.ships || 0) >= 1 && S.diff === 'hard' },
 ];
@@ -4077,7 +4086,8 @@ function openInfo(b) {
   }
 }
 function closeInfo() { selected = null; $('info').hidden = true; }
-function netKv(b) { const n = netOf(b); return kv('Höyryverkko', !n ? '<span class="lack">ei yhteyttä</span>' : n.supply > 0 ? Math.round(n.sat * 100) + ' % paine' : '<span class="lack">ei kattilaa</span>'); }
+function boilerNeed(n) { if (!n || !n.supply || n.demand <= n.supply * 1.001) return ''; const need = Math.ceil((n.demand - n.supply) / BUILD.boiler.gen); return kv('Vajetta', `<span class="lack">${Math.round(n.demand - n.supply)} yks/s · noin ${need} kattila${need > 1 ? 'a' : ''} lisää</span>`); }
+function netKv(b) { const n = netOf(b); return kv('Höyryverkko', !n ? '<span class="lack">ei yhteyttä</span>' : n.supply > 0 ? Math.round(n.sat * 100) + ' % paine' : '<span class="lack">ei kattilaa</span>') + boilerNeed(n); }
 function kv(a, b) { return `<div class="kv"><span>${a}</span><span>${b}</span></div>`; }
 function prog(f) { return `<div class="prog"><i style="width:${Math.max(0, Math.min(1, f)) * 100}%"></i></div>`; }
 function nameBox(key, cur) { return `<div class="bpsave namebox"><label class="rate" for="nameIn">Nimi</label><input id="nameIn" data-k="${key}" type="text" maxlength="24" value="${cur.replace(/"/g, '&quot;')}"><button class="sbtn" data-a="rename">Nimeä</button></div>`; }
@@ -4158,6 +4168,7 @@ function renderInfo() {
     case 'pipe': {
       const n = netOf(b);
       h += n ? kv('Kattiloita', n.boilers) + kv('Koneita', n.users) + kv('Putkia', n.pipes) + kv('Höyry', `${Math.round(n.last)} / ${Math.round(n.supply)}`) + kv('Paine', n.supply > 0 ? Math.round(n.sat * 100) + ' %' : '–') + prog(n.load) : '';
+      h += boilerNeed(n);
       h += '<p class="pat-desc">Vierekkäiset putket, koneet ja kattilat muodostavat yhden verkon. Kuljettimet eivät johda höyryä.</p>';
       break;
     }
@@ -4252,6 +4263,7 @@ function renderInfo() {
       h += `<p class="pat-desc">Valitse ulostulo ja sitten tavara. Tavara menee sille varattuun ulostuloon, muuten ulostuloon, jossa on <b>muut</b> (&#8727;). Jos sopivaa ulostuloa ei ole, jakaja pysähtyy.</p>`;
       break;
     }
+    case 'inserter': case 'longins': h += kv('Siirtää', `${fmtR(rateOfB(b))}/min <span class="rate">· enintään ${Math.round(60 / (.6 / UP_SPEED[upl(b)]))}/min</span>`) + (b._hold ? kv('Viimeksi', `${icon(b._hold)} ${ITEMS[b._hold].n}`) : ''); break;
     case 'belt': case 'fastbelt': h += kv('Läpivirtaus', `${fmtR(rateOfB(b))}/min <span class="rate">· enintään ${Math.round(BUILD[b.t].speed / GAP * 60)}/min</span>`) + kv('Tavaroita', b.items.length) + kv('Nopeus', BUILD[b.t].speed + ' ruutua/s') + (b.pipe ? kv('Alla', 'höyryputki') : ''); break;
     case 'hq': {
       h += '<p class="pat-desc">Kaikki tänne kuljetettu siirtyy varastoosi. Kuljettimet voivat tulla mistä tahansa sivusta.</p>';
@@ -4522,6 +4534,8 @@ function spark(c, vals) {
 }
 function renderStats() {
   drawSteamChart();
+  { const cnt = {}; for (const b of blist) if (b.t !== 'hq') cnt[b.t] = (cnt[b.t] || 0) + 1; const ks = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+    setHTML($('bCounts'), ks.length ? ks.map(k => `<span title="${BUILD[k].n}">${TURL[k] ? `<img src="${TURL[k]}" alt="">` : ''}${BUILD[k].n} <b>${cnt[k]}</b></span>`).join('') + `<span>Junat <b>${trains.length}</b></span><span>Ilmalaivat <b>${zeps.length}</b></span>` : '<div class="empty">Ei rakennuksia.</div>'); }
   { const m = S.made || {}, ks = Object.keys(m).filter(k => m[k] > 0).sort((a, b) => m[b] - m[a]).slice(0, 10), mx = ks.length ? m[ks[0]] : 1;
     setHTML($('allTime'), ks.length ? ks.map(k => `<div class="irow" data-item="${k}">${icon(k)}<span class="n">${ITEMS[k].n}<i class="atbar" style="width:${Math.max(2, m[k] / mx * 100)}%"></i></span><span class="c">${fmt(m[k])}</span></div>`).join('') : '<div class="empty">Ei vielä tuotantoa.</div>'); }
   S.ach = S.ach || {};
