@@ -361,7 +361,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
   @media (max-width: 400px) { .brand { font-size: 13px; letter-spacing: .04em; } #top { gap: 6px; } .seg button { padding: 5px 6px; } }
   .seg button { padding: 5px 7px; font-size: 12px; }
   #alertBtn { padding: 5px 8px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
-  .lblFull { display: none; } .lblIcon { display: inline; }
+  .lblFull { display: none; } .lblIcon { display: inline; } .spd8 { display: none; }
   .seg, #menuBtn, #gauge { flex-shrink: 0; }
   .brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
   .spacer { flex: 1 1 0; min-width: 0; }
@@ -440,7 +440,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
   <button class="tbtn" id="alertBtn" data-a="alert" hidden>Hälytykset 0</button>
   <div id="alertPop" hidden></div>
   <div class="seg" role="group" aria-label="Pelinopeus">
-    <button data-a="spd" data-v="0" title="Tauko (välilyönti)" aria-label="Tauko"><span class="lblFull">Tauko</span><span class="lblIcon" aria-hidden="true">&#10073;&#10073;</span></button><button data-a="spd" data-v="1" class="on">1×</button><button data-a="spd" data-v="2">2×</button><button data-a="spd" data-v="4">4×</button>
+    <button data-a="spd" data-v="0" title="Tauko (välilyönti)" aria-label="Tauko"><span class="lblFull">Tauko</span><span class="lblIcon" aria-hidden="true">&#10073;&#10073;</span></button><button data-a="spd" data-v="1" class="on">1×</button><button data-a="spd" data-v="2">2×</button><button data-a="spd" data-v="4">4×</button><button data-a="spd" data-v="8" class="spd8">8×</button>
   </div>
   <span id="clock">0:00</span>
   <span id="saveInd" aria-live="polite" title="Automaattitallennus"></span>
@@ -605,6 +605,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
       <div class="crow"><label for="calcItem" class="rate">Tuote</label><select id="calcItem"></select><label for="calcRate" class="rate">Määrä</label><input id="calcRate" type="number" min="1" max="9999" value="30"><span class="rate">kpl / min</span></div>
       <div id="calcOut"></div>
     </div>
+    <input id="bookSearch" type="search" placeholder="Hae tuotetta…" aria-label="Hae tuotetta" style="width:100%;margin:8px 0">
     <div id="bookList" class="book"></div>
     <button class="big" data-a="book">Sulje</button>
   </div>
@@ -676,7 +677,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.38';
+const VERSION = '0.50.39';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -1859,6 +1860,7 @@ function tick(dt) {
   supply = ts; demand = td; sat = worst;
   for (const b of boilerList) {
     const ld = netOf(b) ? netOf(b).load : 0;
+    if (b.auto && b.t !== 'oilboiler' && b.fuel <= 0 && !(b.wood > 0) && b.burn <= 0 && netOf(b) && netOf(b).users > 0 && (S.inv.hiili || 0) > 0) { const n = Math.min(BUILD[b.t].cap, S.inv.hiili); S.inv.hiili -= n; if (!S.inv.hiili) delete S.inv.hiili; b.fuel += n; }
     b.l = 0;
     if (ld > 0) {
       if (b.burn <= 0 && boilerFuel(b)) {
@@ -1897,7 +1899,7 @@ function events() {
   if (S.nextEv == null) S.nextEv = S.time + 200;
   if (S.contract && !S.contract.warned && S.contract.end - S.time < 60 && S.contract.end > S.time && S.contract.got < S.contract.n) { S.contract.warned = true; toast(`Tilaus päättyy alle minuutissa: ${S.contract.got} / ${S.contract.n} × ${lc(S.contract.i)}`); sfx('alert'); }
   if (S.contract && S.contract.end <= S.time && S.contract.got < S.contract.n) {
-    toast(`Tilaus raukesi: ${ITEMS[S.contract.i].n} ${S.contract.got} / ${S.contract.n}`); S.contract = null;
+    toast(`Tilaus raukesi: ${ITEMS[S.contract.i].n} ${S.contract.got} / ${S.contract.n}`); S.contract = null; S.streak = 0;
   }
   if (S.time < S.nextEv) return;
   S.nextEv = S.time + 240 + Math.random() * 200;
@@ -1981,7 +1983,8 @@ function expHTML() {
   return sec('exp', 'Retkikunnat', `${(S.exp || []).length ? (S.exp || []).length + ' matkalla · ' : ''}vapaita ${free}`, h);
 }
 function contractDone() {
-  const c = S.contract; for (const k in c.rew) give(k, c.rew[k]);
+  const c = S.contract, bonus = 1 + Math.min(5, S.streak || 0) * .1; for (const k in c.rew) give(k, Math.round(c.rew[k] * bonus));
+  S.streak = (S.streak || 0) + 1;
   S.contracts = (S.contracts || 0) + 1; S.contract = null;
   toast('Tilaus täytetty! Palkkio siirretty varastoon.'); sfx('patent');
   const hq = blist.find(b => b.t === 'hq'); if (hq) { for (let i = 0; i < 20; i++) sparks(hq.x + 1.5, hq.y + 1, 2); }
@@ -4059,6 +4062,7 @@ function renderGoal() {
     const f = c.got / c.n;
     h += `<div class="contract"><h3>Tilaus · ${fmtTime(Math.max(0, c.end - S.time))} jäljellä</h3><div class="req" data-item="${c.i}">${icon(c.i)}<span>${ITEMS[c.i].n}</span><span>${c.got} / ${c.n}</span><div class="bar"><i style="width:${f * 100}%"></i></div></div>`;
     const md = c.mode || 'half';
+    if (S.streak) h += `<div class="rate" style="color:var(--ok)">Tilausputki ${S.streak} · palkkio +${Math.min(5, S.streak) * 10} %</div>`;
     h += `<div class="rate rew">Palkkio: ${Object.keys(c.rew).map(k => `<span data-item="${k}">${icon(k)}${c.rew[k]}</span>`).join(' ')}</div>`;
     const fromInv = Math.min(S.inv[c.i] || 0, c.n - c.got);
     h += `<button class="sbtn" data-a="cdecline" style="float:right" title="Hylkää tilaus: uusi tarjotaan pian">Hylkää</button>`;
@@ -4188,7 +4192,7 @@ function renderInfo() {
       const B = BUILD[b.t];
       const n = netOf(b);
       h += kv('Verkossa koneita', n ? n.users : 0) + kv('Polttoaine', `${b.fuel} hiiltä, ${b.wood || 0} puuta / ${B.cap}`) + kv('Riittää', (() => { const tot = b.fuel * B.burnT + (b.wood || 0) * B.burnT * .5 + (b.burn || 0); return !tot ? '<span class="lack">tyhjä</span>' : b.l > 0 ? `noin ${fmtDur(tot / b.l)}` : 'ei kulutusta'; })()) + kv('Teho', `${B.gen} höyryä/s`) + kv('Kuormitus', Math.round((b.l || 0) * 100) + ' %') + prog(b.burn / B.burnT);
-      h += `<div class="acts"><button class="sbtn" data-a="fuel" data-n="1" ${(S.inv.hiili || 0) >= 1 ? '' : 'disabled'}>Lisää 1 hiili</button><button class="sbtn" data-a="fuel" data-n="10" ${(S.inv.hiili || 0) >= 1 ? '' : 'disabled'}>Lisää 10</button><button class="sbtn" data-a="fuelW" data-n="10" ${(S.inv.puu || 0) >= 1 ? '' : 'disabled'}>Lisää 10 puuta</button></div><p class="pat-desc">Puu palaa puolet nopeammin kuin hiili. Kuljettimet voivat tuoda kumpaa tahansa.</p>`;
+      h += `<div class="acts"><button class="sbtn" data-a="fuel" data-n="1" ${(S.inv.hiili || 0) >= 1 ? '' : 'disabled'}>Lisää 1 hiili</button><button class="sbtn" data-a="fuel" data-n="10" ${(S.inv.hiili || 0) >= 1 ? '' : 'disabled'}>Lisää 10</button><button class="sbtn" data-a="fuelW" data-n="10" ${(S.inv.puu || 0) >= 1 ? '' : 'disabled'}>Lisää 10 puuta</button><button class="sbtn${b.auto ? ' on' : ''}" data-a="autoFuel">Automaattitankkaus: ${b.auto ? 'päällä' : 'pois'}</button></div><p class="pat-desc">Puu palaa puolet nopeammin kuin hiili. Kuljettimet voivat tuoda kumpaa tahansa.</p>`;
       break;
     }
     case 'chest': {
@@ -4368,7 +4372,8 @@ function doAction(el) {
     case 'follow': follow = follow === b ? null : b; if (follow) toast('Kamera seuraa. Siirrä karttaa lopettaaksesi.'); return;
     case 'ghostClear': { const n = (S.ghosts || []).length; S.ghosts = []; indexGhosts(); miniBase && 0; toast(`${n} suunnitelmaa peruttu`); sfx('remove'); renderTools(); return; }
     case 'rename': doRename(); return;
-    case 'cdecline': if (S.contract) { toast(`Tilaus hylätty: ${lc(S.contract.i)}`); S.contract = null; S.nextEv = S.time + 60; renderGoal(); } return;
+    case 'autoFuel': if (b) { b.auto = !b.auto; toast(b.auto ? 'Kattila ottaa hiiltä varastosta, kun polttoaine loppuu' : 'Automaattitankkaus pois'); } break;
+    case 'cdecline': if (S.contract) { S.streak = 0; toast(`Tilaus hylätty: ${lc(S.contract.i)}`); S.contract = null; S.nextEv = S.time + 60; renderGoal(); } return;
     case 'invSort': { const o = ['def', 'count', 'name']; PREF.invSort = o[(o.indexOf(PREF.invSort || 'def') + 1) % 3]; savePrefs(); renderInv(); return; }
     case 'statSort': PREF.statSort = +el.dataset.v; savePrefs(); renderStats(); return;
     case 'pipette': if (b && BUILD[b.t] && unlocked(b.t)) { rot = b.d; const t2 = b.t; closeInfo(); if (tool !== t2) selectTool(t2); toast(`${BUILD[t2].n} valittu samaan suuntaan`); } return;
@@ -4512,7 +4517,7 @@ function renderCalc() {
     <p class="rate">Höyryä yhteensä noin ${steamSum} yksikköä, eli ${Math.ceil(steamSum / 100)} kattilaa tai ${Math.ceil(steamSum / 320)} suurkattilaa. Luvut olettavat täyden paineen ja tason 1 koneet; päivitykset nopeuttavat koneita.</p>`;
 }
 function toggleBook(item) {
-  const m = $('book'); if (!item) m.hidden = !m.hidden; else m.hidden = false; if (m.hidden) return;
+  const m = $('book'); if (item === '__keep') item = null; else if (!item) m.hidden = !m.hidden; else m.hidden = false; if (m.hidden) return;
   const sel = $('calcItem');
   if (!sel.options.length) {
     sel.innerHTML = BOOK_ORDER.filter(k => !ORE_ITEM.includes(k)).map(k => `<option value="${k}">${ITEMS[k].n}</option>`).join('');
@@ -4521,7 +4526,8 @@ function toggleBook(item) {
   }
   if (item) { sel.value = item; m.querySelector('.panel').scrollTop = 0; }
   renderCalc();
-  const keys = BOOK_ORDER.concat(Object.keys(ITEMS).filter(k => !BOOK_ORDER.includes(k)));
+  const q = ($('bookSearch').value || '').trim().toLowerCase(); if (!$('bookSearch')._k) { $('bookSearch')._k = 1; $('bookSearch').addEventListener('input', () => toggleBook('__keep')); }
+  const keys = BOOK_ORDER.concat(Object.keys(ITEMS).filter(k => !BOOK_ORDER.includes(k))).filter(k => !q || ITEMS[k].n.toLowerCase().includes(q));
   $('bookList').innerHTML = keys.map(k => { const src = itemSources(k), use = itemUses(k);
     return `<div class="bk"><h4>${icon(k)}${ITEMS[k].n}<button class="sbtn bkcalc${(S.pins || []).includes(k) ? ' on' : ''}" data-a="pin" data-v="${k}">${(S.pins || []).includes(k) ? 'Irrota' : 'Kiinnitä'}</button>${ORE_ITEM.includes(k) ? '' : `<button class="sbtn bkcalc" data-a="calcSet" data-v="${k}">Laske ketju</button>`}</h4>${src.length ? `<div class="ih">Mistä saa</div>${src.map(x => `<div class="il">${x}</div>`).join('')}` : ''}${use.length ? `<div class="ih">Käyttö</div>${use.map(x => `<div class="il">${x}</div>`).join('')}` : ''}</div>`; }).join('');
 }
@@ -4606,7 +4612,7 @@ function renderStats() {
 }
 
 // ---- blueprints
-const CFG_KEYS = ['rec', 'filt', 'mode', 'outOn', 'kind', 'pipe', 'opipe', 'outs', 'open'];
+const CFG_KEYS = ['auto', 'rec', 'filt', 'mode', 'outOn', 'kind', 'pipe', 'opipe', 'outs', 'open'];
 function loadBps() { try { return JSON.parse(localStorage.getItem('hoyrytehdas-bps') || '[]'); } catch (e) { return []; } }
 function storeBps(list) { try { localStorage.setItem('hoyrytehdas-bps', JSON.stringify(list)); } catch (e) { toast('Kaavakirjastoa ei voitu tallentaa tähän selaimeen'); } }
 const BP_TH = new Map();
@@ -4666,6 +4672,7 @@ function cfgOf(e) { const o = {}; for (const k of CFG_KEYS) if (e[k] != null) o[
 function applyCfg(b, e) {
   if (b.t === 'assembler' && e.rec && RECIPES[e.rec] && S.level >= RECIPES[e.rec].lvl) setRecipe(b, e.rec);
   if (b.t === 'splitter') b.filt = e.filt || null;
+  if ((b.t === 'boiler' || b.t === 'bigboiler') && e.auto != null) b.auto = !!e.auto;
   if (b.t === 'smartsplit' && e.outs) b.outs = { ...e.outs };
   if (b.t === 'valve' && e.open === false) { b.open = false; netsDirty = true; }
   if (b.t === 'station' && e.mode) b.mode = e.mode;
@@ -4787,7 +4794,7 @@ function setOverlay(m) {
   el.hidden = false;
 }
 const CFG_FAMILY = t => (t === 'smelter2' ? 'smelter' : t === 'assembler2' ? 'assembler' : t);
-const cfgOfB = bb => { const c = {}; for (const k of ['rec', 'filt', 'mode', 'outOn', 'one', 'outs']) if (bb[k] != null) c[k] = bb[k]; return c; };
+const cfgOfB = bb => { const c = {}; for (const k of ['rec', 'filt', 'mode', 'outOn', 'one', 'outs', 'auto']) if (bb[k] != null) c[k] = bb[k]; return c; };
 function copyCfg(bb) {
   const c = cfgOfB(bb);
   if (!Object.keys(c).length) { toast(`${BUILD[bb.t].n}: ei kopioitavia asetuksia`); return; }
@@ -5141,6 +5148,7 @@ function drawMini() {
     mctx.fillStyle = BAD[b.st] ? '#e0623c' : MINI_COL[b.t] || '#d9c08a';
     mctx.fillRect(b.x * k, b.y * k, (b.w || 1) * k, (b.h || 1) * k);
   }
+  { const hq = blist.find(b => b.t === 'hq'); if (hq) { const cx = (hq.x + 1.5) * k, cy = (hq.y + 1.5) * k; mctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 3.5 : 8; mctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } mctx.closePath(); mctx.fillStyle = '#f0cf7a'; mctx.fill(); mctx.lineWidth = 1.5; mctx.strokeStyle = '#3a2810'; mctx.stroke(); } }
   mctx.strokeStyle = 'rgba(140,196,236,.8)'; mctx.lineWidth = 1; for (const gh of S.ghosts || []) { const sz = BUILD[gh.t].size || 1; mctx.strokeRect(gh.x * k + .5, gh.y * k + .5, sz * k - 1, sz * k - 1); }
   for (const zp of zeps) { mctx.fillStyle = '#ead08a'; mctx.beginPath(); mctx.arc(zp.fx * k, zp.fy * k, 4, 0, 7); mctx.fill(); }
   for (const tr of trains) { mctx.fillStyle = '#f4ecd8'; mctx.fillRect(tr.fx * k - 2.5, tr.fy * k - 2.5, 5, 5); }
