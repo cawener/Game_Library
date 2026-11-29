@@ -229,6 +229,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 .sech { display: flex; align-items: baseline; gap: 8px; width: 100%; margin: 12px 0 4px; padding: 0 0 3px; background: none; border: none; border-bottom: 1px solid #3a2e22; color: var(--brass-light); font-family: var(--display); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; text-align: left; cursor: pointer; }
 .sech .secs { flex: 1; font-family: var(--body); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--muted); text-align: right; }
 .sech .secc { color: var(--brass); }
+.alltime .n { position: relative; } .alltime .atbar { position: absolute; left: 0; bottom: -2px; height: 3px; background: var(--brass-dark); border-radius: 2px; }
 #toast div { background: rgba(20,15,11,.95); border: 1px solid var(--brass); border-radius: 4px; padding: 7px 14px; font-size: 14px; animation: fade 3.2s forwards; }
 @keyframes fade { 0%{opacity:0;transform:translateY(-6px)} 8%{opacity:1;transform:none} 80%{opacity:1} 100%{opacity:0} }
 
@@ -605,6 +606,8 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
     <div class="legend"><span><i style="background:#b48420"></i>Tuotantokyky</span><span><i style="background:#2f9ccf"></i>Kulutus</span></div>
     <div class="chartwrap"><canvas id="steamChart" aria-label="Höyryn tuotantokyky ja kulutus kymmenen minuutin ajalta"></canvas><div id="chartTip" hidden></div></div>
     <div class="tblwrap"><table id="statTbl"><thead><tr><th>Tuote</th><th>Tuotanto/min</th><th>Kulutus/min</th><th>Varastossa</th><th>Tuotanto, 10 min</th></tr></thead><tbody></tbody></table></div>
+    <h3>Koko pelin tuotanto</h3>
+    <div id="allTime" class="alltime"></div>
     <h3>Saavutukset</h3>
     <div id="achList" class="ach"></div>
     <button class="big" data-a="stats">Sulje</button>
@@ -658,7 +661,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.31';
+const VERSION = '0.50.32';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -1627,7 +1630,7 @@ const UPD = {
       if (it[i].p < lim) it[i].p = Math.min(it[i].p + sp, lim);
     }
     if (it.length && it[0].p >= 1) {
-      if (b.t === 'tunnel' && b.kind === 'in' ? tunnelPass(b, it[0].i) : insertAt(b.x + DX[b.d], b.y + DY[b.d], it[0].i, b.d, b)) it.shift();
+      if (b.t === 'tunnel' && b.kind === 'in' ? tunnelPass(b, it[0].i) : insertAt(b.x + DX[b.d], b.y + DY[b.d], it[0].i, b.d, b)) { it.shift(); rateMark(b, 1); }
       else { const tx = b.x + DX[b.d], ty = b.y + DY[b.d], tg = inB(tx, ty) ? grid[idx(tx, ty)] : null; if (tg && !tg.items && (tg.t === 'assembler' || tg.t === 'assembler2' || tg.t === 'smelter' || tg.t === 'smelter2' || tg.t === 'saw' || isBoiler(tg))) { tg._jam = it[0].i; tg._jamT = S.time; } }
     }
   },
@@ -3490,6 +3493,11 @@ function render(fdt) {
     if (zp === selected) { g.strokeStyle = P.brassL; g.lineWidth = .06; g.setLineDash([.15, .1]); circle(sx, sy, 1.3); g.stroke(); g.setLineDash([]); }
   }
 
+  // faint build grid while a placing tool is active
+  if (tool && z >= 18) { g.strokeStyle = 'rgba(234,208,138,.09)'; g.lineWidth = 1 / z; g.beginPath();
+    for (let x = x0; x <= x1 + 1; x++) { g.moveTo(x, y0); g.lineTo(x, y1 + 1); } for (let y = y0; y <= y1 + 1; y++) { g.moveTo(x0, y); g.lineTo(x1 + 1, y); } g.stroke(); }
+  if (tool === 'lamp' && hover && inB(hover.x, hover.y)) { const lg = g.createRadialGradient(hover.x + .5, hover.y + .5, 0, hover.x + .5, hover.y + .5, 5.5); lg.addColorStop(0, 'rgba(255,214,130,.22)'); lg.addColorStop(1, 'rgba(255,214,130,0)'); g.fillStyle = lg; g.fillRect(hover.x - 5, hover.y - 5, 11, 11);
+    g.strokeStyle = 'rgba(255,214,130,.45)'; g.lineWidth = .04; g.setLineDash([.15, .1]); circle(hover.x + .5, hover.y + .5, 5.5); g.stroke(); g.setLineDash([]); }
   // ghost / hover
   if (lastPT === 'touch' && touchBuildTool()) hover = tp;
   if (hover && inB(hover.x, hover.y)) {
@@ -4001,6 +4009,7 @@ function renderGoal() {
     const md = c.mode || 'half';
     h += `<div class="rate">Palkkio: ${Object.keys(c.rew).map(k => `${c.rew[k]} ${ITEMS[k].n.toLowerCase()}`).join(', ')}.</div>`;
     const fromInv = Math.min(S.inv[c.i] || 0, c.n - c.got);
+    h += `<button class="sbtn" data-a="cdecline" style="float:right" title="Hylkää tilaus: uusi tarjotaan pian">Hylkää</button>`;
     h += `<button class="sbtn cfill" data-a="cfill" ${fromInv > 0 ? '' : 'disabled'}>${fromInv > 0 ? `Toimita varastosta ${fromInv} × ${lc(c.i)}` : `Varastossa ei ole: ${lc(c.i)}`}</button>`;
     h += `<div class="cmode" role="group" aria-label="Toimitusten jako">${[['half', 'Puolet'], ['all', 'Kaikki'], ['off', 'Tauolla']].map(([v, l]) => `<button class="sbtn${md === v ? ' on' : ''}" data-a="cmode" data-v="${v}">${l}</button>`).join('')}</div>`;
     h += `<div class="rate">${md === 'half' ? `Joka toinen ${ITEMS[c.i].n.toLowerCase()} menee tilaukselle, loput varastoon.` : md === 'all' ? `Kaikki toimitettu ${ITEMS[c.i].n.toLowerCase()} menee tilaukselle, eikä varasto kasva.` : 'Tilaus ei ota toimituksia. Aika kuluu silti.'}</div></div>`;
@@ -4243,7 +4252,7 @@ function renderInfo() {
       h += `<p class="pat-desc">Valitse ulostulo ja sitten tavara. Tavara menee sille varattuun ulostuloon, muuten ulostuloon, jossa on <b>muut</b> (&#8727;). Jos sopivaa ulostuloa ei ole, jakaja pysähtyy.</p>`;
       break;
     }
-    case 'belt': case 'fastbelt': h += kv('Tavaroita', b.items.length) + kv('Nopeus', BUILD[b.t].speed + ' ruutua/s') + (b.pipe ? kv('Alla', 'höyryputki') : ''); break;
+    case 'belt': case 'fastbelt': h += kv('Läpivirtaus', `${fmtR(rateOfB(b))}/min <span class="rate">· enintään ${Math.round(BUILD[b.t].speed / GAP * 60)}/min</span>`) + kv('Tavaroita', b.items.length) + kv('Nopeus', BUILD[b.t].speed + ' ruutua/s') + (b.pipe ? kv('Alla', 'höyryputki') : ''); break;
     case 'hq': {
       h += '<p class="pat-desc">Kaikki tänne kuljetettu siirtyy varastoosi. Kuljettimet voivat tulla mistä tahansa sivusta.</p>';
       const cnt = {}, toC = {}; for (const d of deliv) { cnt[d.i] = (cnt[d.i] || 0) + 1; if (d.c) toC[d.i] = (toC[d.i] || 0) + 1; }
@@ -4300,6 +4309,7 @@ function doAction(el) {
     case 'follow': follow = follow === b ? null : b; if (follow) toast('Kamera seuraa. Siirrä karttaa lopettaaksesi.'); return;
     case 'ghostClear': { const n = (S.ghosts || []).length; S.ghosts = []; indexGhosts(); miniBase && 0; toast(`${n} suunnitelmaa peruttu`); sfx('remove'); renderTools(); return; }
     case 'rename': doRename(); return;
+    case 'cdecline': if (S.contract) { toast(`Tilaus hylätty: ${lc(S.contract.i)}`); S.contract = null; S.nextEv = S.time + 60; renderGoal(); } return;
     case 'zoom': { const f = +el.dataset.v > 0 ? 1.35 : 1 / 1.35; cam.z = Math.max(14, Math.min(80, cam.z * f)); return; }
     case 'secTog': { const id = el.dataset.v, a2 = PREF.secClosed = PREF.secClosed || [], i2 = a2.indexOf(id); if (i2 >= 0) a2.splice(i2, 1); else a2.push(id); savePrefs(); $('goalBody')._h = null; renderGoal(); return; }
     case 'trade': doTrade(+el.dataset.v); return;
@@ -4512,6 +4522,8 @@ function spark(c, vals) {
 }
 function renderStats() {
   drawSteamChart();
+  { const m = S.made || {}, ks = Object.keys(m).filter(k => m[k] > 0).sort((a, b) => m[b] - m[a]).slice(0, 10), mx = ks.length ? m[ks[0]] : 1;
+    setHTML($('allTime'), ks.length ? ks.map(k => `<div class="irow" data-item="${k}">${icon(k)}<span class="n">${ITEMS[k].n}<i class="atbar" style="width:${Math.max(2, m[k] / mx * 100)}%"></i></span><span class="c">${fmt(m[k])}</span></div>`).join('') : '<div class="empty">Ei vielä tuotantoa.</div>'); }
   S.ach = S.ach || {};
   $('achList').innerHTML = ACH.map(a => `<div class="${S.ach[a.id] != null ? 'got' : ''}"><b>${a.n}</b><span>${a.d}</span><small>${S.ach[a.id] != null ? 'Saavutettu ' + fmtTime(S.ach[a.id]) : 'Ei vielä'}</small></div>`).join('');
   const ser = series();
