@@ -556,6 +556,8 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
       <kbd>P</kbd><span>Pysäytä tai käynnistä osoitettu tai avattu kone. Pysäytetty kone ei kuluta höyryä eikä raaka-aineita</span>
       <kbd>F</kbd><span>Kamera seuraa avattua junaa tai ilmalaivaa (uudelleen painettuna lopettaa)</span>
       <kbd>Ctrl + S</kbd><span>Tallenna peli heti</span>
+      <kbd>[ ja ]</kbd><span>Hidasta / nopeuta peliä</span>
+      <kbd>Home</kbd><span>Koko tehdas näkyviin</span>
       <kbd>Tab</kbd><span>Seuraava alapalkin luokka (Shift+Tab edellinen)</span>
       <kbd>Esc</kbd><span>Tyhjennä valinta</span>
       <kbd>Ctrl + Z</kbd><span>Kumoa viimeisin rakentaminen tai purku</span>
@@ -678,7 +680,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.40';
+const VERSION = '0.50.41';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -3857,6 +3859,8 @@ function itemInfoHTML(k) {
     ${use.length ? `<div class="ih">Käyttö</div>${use.map(x => `<div class="il">${x}</div>`).join('')}` : ''}`;
 }
 let tipItemEl = null;
+document.addEventListener('dblclick', e => { const r = e.target.closest && e.target.closest('#invList .irow[data-item]'); if (!r) return; const k = r.dataset.item; S.pins = S.pins || []; const i = S.pins.indexOf(k);
+  if (i >= 0) { S.pins.splice(i, 1); toast(`${ITEMS[k].n} irrotettu seurannasta`); } else if (S.pins.length >= 4) toast('Enintään neljä kiinnitettyä tuotetta'); else { S.pins.push(k); toast(`${ITEMS[k].n} kiinnitetty seurantaan`); } renderPins(); });
 document.addEventListener('pointerover', e => {
   const el = e.target.closest && e.target.closest('[data-item]');
   if (el && el.closest('#tip')) return;
@@ -4196,6 +4200,7 @@ function renderInfo() {
       const B = BUILD[b.t];
       const n = netOf(b);
       h += kv('Verkossa koneita', n ? n.users : 0) + kv('Polttoaine', `${b.fuel} hiiltä, ${b.wood || 0} puuta / ${B.cap}`) + kv('Riittää', (() => { const tot = b.fuel * B.burnT + (b.wood || 0) * B.burnT * .5 + (b.burn || 0); return !tot ? '<span class="lack">tyhjä</span>' : b.l > 0 ? `noin ${fmtDur(tot / b.l)}` : 'ei kulutusta'; })()) + kv('Teho', `${B.gen} höyryä/s`) + kv('Kuormitus', Math.round((b.l || 0) * 100) + ' %') + prog(b.burn / B.burnT);
+      { let burn = 0; for (const o of blist) if ((o.t === 'boiler' || o.t === 'bigboiler') && o.l > 0) burn += o.l / BUILD[o.t].burnT; if (burn > 0 && S.inv.hiili) h += kv('Varaston hiili riittää', `noin ${fmtDur(S.inv.hiili / burn)} kaikille kattiloille`); }
       h += `<div class="acts"><button class="sbtn" data-a="fuel" data-n="1" ${(S.inv.hiili || 0) >= 1 ? '' : 'disabled'}>Lisää 1 hiili</button><button class="sbtn" data-a="fuel" data-n="10" ${(S.inv.hiili || 0) >= 1 ? '' : 'disabled'}>Lisää 10</button><button class="sbtn" data-a="fuelW" data-n="10" ${(S.inv.puu || 0) >= 1 ? '' : 'disabled'}>Lisää 10 puuta</button><button class="sbtn" data-a="fuelAll" ${(S.inv.hiili || 0) >= 1 ? '' : 'disabled'}>Tankkaa kaikki kattilat</button><button class="sbtn${b.auto ? ' on' : ''}" data-a="autoFuel">Automaattitankkaus: ${b.auto ? 'päällä' : 'pois'}</button></div><p class="pat-desc">Puu palaa puolet nopeammin kuin hiili. Kuljettimet voivat tuoda kumpaa tahansa.</p>`;
       break;
     }
@@ -4332,7 +4337,7 @@ function renderInfo() {
   if (b.t && BUILD[b.t] && b.t !== 'train') { const has = Object.keys(cfgOfB(b)).length > 0, can = cfgClip && CFG_FAMILY(cfgClip.t) === CFG_FAMILY(b.t);
     if (has || can) h += `<div class="acts">${has ? '<button class="sbtn" data-a="cfgCopy">Kopioi asetukset</button>' : ''}${can ? '<button class="sbtn" data-a="cfgPaste">Liitä asetukset</button>' : ''}</div>`; }
   if (OFFABLE(b.t)) h += `<div class="acts"><button class="sbtn${b.off ? ' on' : ''}" data-a="offTog">${b.off ? '&#9654; Käynnistä' : '&#10074;&#10074; Pysäytä'} (P)</button></div>`;
-  if (b.t !== 'hq' && b.t !== 'train' && b.t !== 'zep' && BUILD[b.t] && unlocked(b.t)) h += `<div class="acts"><button class="sbtn" data-a="pipette">Rakenna samanlainen</button></div>`;
+  if (b.t !== 'hq' && b.t !== 'train' && b.t !== 'zep' && BUILD[b.t] && unlocked(b.t)) h += `<div class="acts"><button class="sbtn" data-a="pipette">Rakenna samanlainen</button>${blist.filter(o => o.t === b.t).length > 1 ? `<button class="sbtn" data-a="nextSame">Seuraava samanlainen (${blist.filter(o => o.t === b.t).indexOf(b) + 1} / ${blist.filter(o => o.t === b.t).length})</button>` : ''}</div>`;
   if (b.t !== 'hq') h += `<div class="acts">${b.t === 'train' || b.t === 'rail' || b.t === 'pipe' || b.t === 'tunnel' ? '' : '<button class="sbtn" data-a="rot">Käännä (R)</button>'}<button class="sbtn" data-a="del">Pura</button></div>`;
   setHTML($('info'), fillKeys(h));
 }
@@ -4459,6 +4464,8 @@ function doAction(el) {
     case 'cmode': if (S.contract) { S.contract.mode = el.dataset.v; renderGoal(); } return;
     case 'tutSkip': S.tut = TUT.length; tutTarget = null; renderGoal(); return;
     case 'cat': curCat = el.dataset.v; renderTools(); return;
+    case 'nextSame': if (b) { const l = blist.filter(o => o.t === b.t), nb = l[(l.indexOf(b) + 1) % l.length]; cam.x = nb.x + (nb.w || 1) / 2; cam.y = nb.y + (nb.h || 1) / 2; openInfo(nb); } return;
+    case 'fitAll': fitFactory(); return;
     case 'fuelAll': { let n = 0, k2 = 0; for (const o of blist) if (o.t === 'boiler' || o.t === 'bigboiler') { const m = Math.min(S.inv.hiili || 0, BUILD[o.t].cap - o.fuel - (o.wood || 0)); if (m > 0) { o.fuel += m; pay({ hiili: m }); n += m; k2++; } } toast(n ? `${k2} kattilaan lisätty yhteensä ${n} hiiltä` : 'Kattilat ovat täynnä tai hiiltä ei ole'); } break;
     case 'fuel': if (b) { const n = Math.min(+el.dataset.n, S.inv.hiili || 0, BUILD[b.t].cap - b.fuel - (b.wood || 0)); if (n > 0) { b.fuel += n; pay({ hiili: n }); } } break;
     case 'fuelW': if (b) { const n = Math.min(+el.dataset.n, S.inv.puu || 0, BUILD[b.t].cap - b.fuel - (b.wood || 0)); if (n > 0) { b.wood = (b.wood || 0) + n; pay({ puu: n }); } } break;
@@ -5029,6 +5036,8 @@ window.addEventListener('keydown', e => {
   else if (k === 'k') toggleBook();
   else if (k === 't') { setOverlay((overlay + 1) % (S.diff && S.diff !== 'sandbox' ? 4 : 3)); renderTools(); }
   else if (k === 'f' && selected && (selected.t === 'train' || selected.t === 'zep')) { follow = follow === selected ? null : selected; toast(follow ? 'Kamera seuraa (F lopettaa)' : 'Seuraaminen lopetettu'); renderInfo(); }
+  else if (k === 'home') fitFactory();
+  else if (k === '[' || k === ']') { const sp = [0, 1, 2, 4, 8].filter(v => v < 8 || !isCompact()), i = Math.max(0, sp.indexOf(speed)); setSpeed(sp[Math.max(0, Math.min(sp.length - 1, i + (k === ']' ? 1 : -1)))]); toast(speed ? `Nopeus ${speed}×` : 'Tauko'); }
   else if (k === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); toast(save() ? 'Peli tallennettu' : 'Tallennus ei onnistunut'); }
   else if (k === 'tab') { e.preventDefault(); const ids = CATS.filter(c => c.tools.some(unlocked)).map(c => c.id).concat('tools'), i = ids.indexOf(curCat); curCat = ids[(i + (e.shiftKey ? ids.length - 1 : 1)) % ids.length]; renderTools(); }
   else if (k === 'p') { const bb = selected && selected.t ? selected : (hover && inB(hover.x, hover.y) ? grid[idx(hover.x, hover.y)] : null); if (bb && OFFABLE(bb.t)) { bb.off = !bb.off; sfx('place'); toast(`${BUILD[bb.t].n}: ${bb.off ? 'pysäytetty' : 'käynnissä'}`); if (selected === bb) renderInfo(); } }
@@ -5166,7 +5175,7 @@ function drawMini() {
 let marksOpen = false;
 function renderMarks() {
   const el = $('marks'); if (!el) return; const ms = S.marks || [];
-  let h = `<button class="sbtn mtog" data-a="marksTog">Karttamerkit (${ms.length}) ${marksOpen ? '&#9652;' : '&#9662;'}</button>`;
+  let h = `<button class="sbtn mtog" data-a="fitAll" style="margin-bottom:4px">Koko tehdas näkyviin</button><button class="sbtn mtog" data-a="marksTog">Karttamerkit (${ms.length}) ${marksOpen ? '&#9652;' : '&#9662;'}</button>`;
   if (marksOpen) {
     h += `<div class="madd"><input id="markName" type="text" maxlength="24" placeholder="Nimi, esim. Rautakaivos" aria-label="Merkin nimi"><button class="sbtn" data-a="markAdd" title="Lisää merkki näkymän keskelle">+</button></div>`;
     h += ms.length ? ms.map((m, i) => `<div class="mrow"><button class="go" data-a="markGo" data-v="${i}" title="Siirry merkille">${m.n.replace(/</g, '&lt;')}</button><button class="sbtn" data-a="markDel" data-v="${i}" aria-label="Poista merkki">&#10005;</button></div>`).join('')
@@ -5183,6 +5192,8 @@ function addMark() {
   ms.push({ x: Math.floor(cam.x), y: Math.floor(cam.y), n }); if (inp) inp.value = '';
   toast(`Karttamerkki lisätty: ${n}`); sfx('place'); renderMarks(); save();
 }
+function fitFactory() { if (!blist.length) return; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const b of blist) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + (b.w || 1)); y1 = Math.max(y1, b.y + (b.h || 1)); }
+  cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2; cam.z = Math.max(14, Math.min(60, Math.min(CW / (x1 - x0 + 4), (CH - 200) / (y1 - y0 + 4)))); if (isCompact()) closeDrawers(); }
 function miniJump(e) {
   const r = miniC.getBoundingClientRect();
   cam.x = (e.clientX - r.left) / r.width * W; cam.y = (e.clientY - r.top) / r.height * H; drawMini();
