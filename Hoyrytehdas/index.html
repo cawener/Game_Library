@@ -672,7 +672,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.35';
+const VERSION = '0.50.36';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -1798,7 +1798,8 @@ function feeds(x, y, into) {
 function beltSides(b) { // side feeders into a straight belt (bit 1 = left, 2 = right)
   if (b.t !== 'belt' && b.t !== 'fastbelt' || b._cv) return 0;
   const l = (b.d + 3) % 4, r = (b.d + 1) % 4;
-  return (feeds(b.x + DX[l], b.y + DY[l], r) ? 1 : 0) | (feeds(b.x + DX[r], b.y + DY[r], l) ? 2 : 0);
+  const fx = b.x + DX[b.d], fy = b.y + DY[b.d], end = inB(fx, fy) && !grid[idx(fx, fy)] && !ghostAt(fx, fy) ? 4 : 0;
+  return (feeds(b.x + DX[l], b.y + DY[l], r) ? 1 : 0) | (feeds(b.x + DX[r], b.y + DY[r], l) ? 2 : 0) | end;
 }
 function beltCurve(b) {
   if (b.t !== 'belt' && b.t !== 'fastbelt') return null;
@@ -2812,6 +2813,10 @@ const DRAW = {
     rr(-.78, .52, 1.56, .4, .05); g.fillStyle = P.brass; g.fill(); g.strokeStyle = P.brassD; g.lineWidth = .04; g.stroke();
     g.fillStyle = '#2a1d0c'; g.textAlign = 'center'; g.textBaseline = 'middle';
     uText('PÄÄKONTTORI', 0, .73, .2, '700 {} Cinzel, Georgia, serif');
+    if (S.contract && !iconMode && ISPR[S.contract.i]) { const c = S.contract, f = Math.min(1, c.got / c.n), lowT = c.end - S.time < 60;
+      circle(-1.12, -1.12, .34); g.fillStyle = 'rgba(20,14,10,.92)'; g.fill(); g.lineWidth = .05; g.strokeStyle = lowT ? `rgba(224,80,60,${.6 + .4 * Math.sin(t * 6)})` : P.brass; g.stroke();
+      g.drawImage(ISPR[c.i], -1.32, -1.32, .4, .4);
+      g.beginPath(); g.arc(-1.12, -1.12, .4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); g.lineWidth = .07; g.strokeStyle = '#9fdc7a'; g.stroke(); }
   },
 };
 function beltDraw(b, t, fast) {
@@ -2837,6 +2842,8 @@ function beltDraw(b, t, fast) {
   for (const y of [-.3, .2]) for (const x of [-.45, .45]) { circle(x, y, .028); g.fillStyle = 'rgba(0,0,0,.4)'; g.fill(); circle(x - .006, y - .006, .02); g.fillStyle = fast ? P.copperL : P.brassL; g.fill(); }
   // side inlets: open the rail where another belt or machine feeds in, with rounded brass end caps
   const sm = iconMode ? 0 : (b._sm || 0);
+  if (sm & 4) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(-.45, -.47, .9, .1); const eg = g.createLinearGradient(0, -.5, 0, -.42); eg.addColorStop(0, fast ? P.copperL : P.brassL); eg.addColorStop(1, fast ? P.copperD : P.brassD);
+    g.fillStyle = eg; rr(-.47, -.5, .94, .08, .03); g.fill(); g.fillStyle = P.soot; for (const x of [-.3, 0, .3]) { circle(x, -.46, .015); g.fill(); } }
   for (const [bit, x0] of [[1, -.5], [2, .4]]) if (sm & bit) {
     const bg2 = g.createLinearGradient(0, -.4, 0, .4); bg2.addColorStop(0, '#2a241e'); bg2.addColorStop(.5, '#463d33'); bg2.addColorStop(1, '#2a241e');
     g.fillStyle = bg2; g.fillRect(x0, -.4, .1, .8);
@@ -3592,6 +3599,17 @@ function render(fdt) {
       g.fillStyle = P.cream; uText(m.n, px + .16, py - .5, fs, '700 {} Cinzel, Georgia, serif');
     }
   }
+  // pulsing orange arrow on machines whose output is jammed
+  { const pa = .5 + .5 * Math.sin(performance.now() / 180); for (const o of blist) if (o.st === 'blocked' && o.d != null && vis(o) && o.t !== 'splitter' && o.t !== 'smartsplit') { const w = o.w || 1; g.save(); g.translate(o.x + w / 2, o.y + w / 2); g.scale(w, w); g.globalAlpha = .4 + .6 * pa; arrow(o.d, '#f08a3a'); g.restore(); } }
+  // machines that make the product under the cursor in a panel
+  { const hi = tipItemEl && !$('tip').hidden ? tipItemEl.dataset.item : null;
+    if (hi) { const pulse = .55 + .45 * Math.sin(performance.now() / 200); g.strokeStyle = `rgba(159,220,122,${pulse})`; g.lineWidth = .08;
+      for (const o of blist) { if (!vis(o)) continue; let mk2 = false;
+        if (o.t === 'assembler' || o.t === 'assembler2') mk2 = o.rec === hi;
+        else if (o.t === 'smelter' || o.t === 'smelter2' || o.t === 'saw') { const TB = tableOf(o); mk2 = o.outT === hi || (o.inT && TB[o.inT] && TB[o.inT].out === hi); }
+        else if (o.t === 'drill' || o.t === 'drill2') mk2 = ORE_ITEM[o.oreT || ore[idx(o.x, o.y)]] === hi;
+        else if (o.t === 'lumber') mk2 = hi === 'puu'; else if (o.t === 'refinery') mk2 = hi === 'voiteluoljy';
+        if (mk2) { rr(o.x - .06, o.y - .06, (o.w || 1) + .12, (o.h || 1) + .12, .12); g.stroke(); } } } }
   // steam network of the selected building, drawn after all buildings so nothing covers it
   { const sb = selected; if (sb && sb.x != null && sb.net != null && conducts(sb) && nets[sb.net]) { g.strokeStyle = 'rgba(120,200,240,.6)'; g.lineWidth = .05; g.setLineDash([.12, .08]);
       for (const o of blist) if (o !== sb && o.net === sb.net && vis(o)) { rr(o.x + .06, o.y + .06, (o.w || 1) - .12, (o.h || 1) - .12, .08); g.stroke(); } g.setLineDash([]); } }
@@ -4114,6 +4132,8 @@ function renderInfo() {
   if (b._jamT != null && S.time - b._jamT < 1.5 && b._jam) h += `<div class="hint" style="margin:0 0 8px">Hihna on tukossa: kärjessä on <b>${ITEMS[b._jam].n.toLowerCase()}</b>, jota kone ei juuri nyt ota vastaan, joten muut tavarat eivät pääse perille. Ohjaa hihna koneen ohi ja rakenna väliin <b>Syöttökoura{k:inserter}</b>, joka poimii vain tarvittavat tavarat, tai erottele tavarat jakajan suodattimella.</div>`;
   if (b.st && STATUS[b.st]) {
     let s = STATUS[b.st][0]; if (b.st === 'low' && netOf(b)) s += ` (${Math.round(netOf(b).sat * 100)} %)`;
+    if ((b.t === 'assembler' || b.t === 'assembler2') && b.st === 'idle' && RECIPES[b.rec]) { const r = RECIPES[b.rec], miss = Object.keys(r.in).filter(k => (b.inv[k] || 0) < r.in[k]); if (miss.length) s = 'Odottaa: ' + miss.map(lc).join(', '); }
+    if ((b.t === 'smelter' || b.t === 'smelter2' || b.t === 'saw') && b.st === 'idle' && !b.inT) s = 'Odottaa syötettä';
     if (b.t === 'train' && b.st === 'move') { const ts = blist.find(x => x.t === 'station' && x.sid === b.tgt); if (ts) s += ' → ' + stationName(ts.sid); if (b.blk > 0) s += ' (odottaa edellä olevaa veturia)'; else if (b.sig > 0) s += ' (odottaa opastinta)'; }
     h += `<p class="st st-${STATUS[b.st][1]}">${s}</p>`;
   }
