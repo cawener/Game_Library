@@ -3325,6 +3325,8 @@ function puff(x, y, n, col) { for (let i = 0; i < n; i++) particles.push({ x: x 
 function smoke(x, y, col) { particles.push({ x, y, vx: .15 + (Math.random() - .5) * .15, vy: -.5 - Math.random() * .3, life: 0, max: 1.8 + Math.random(), r: .1, col }); }
 
 let follow = null;
+let dlNS = null; // artifact viewer's download capability (null on a plain web page)
+try { if (window.claude && claude.use) claude.use('downloads').then(n => { dlNS = n; }, () => {}); } catch (e) {}
 function render(fdt) {
   const t = S.time;
   if (kin) { cam.x += kin.vx * fdt; cam.y += kin.vy * fdt; const f = Math.exp(-fdt * 4); kin.vx *= f; kin.vy *= f; if (Math.hypot(kin.vx, kin.vy) < .5) kin = null; }
@@ -4476,7 +4478,10 @@ function doAction(el) {
     case 'cat': curCat = el.dataset.v; renderTools(); return;
     case 'nextSame': if (b) { const l = blist.filter(o => o.t === b.t), nb = l[(l.indexOf(b) + 1) % l.length]; cam.x = nb.x + (nb.w || 1) / 2; cam.y = nb.y + (nb.h || 1) / 2; openInfo(nb); } return;
     case 'pinOut': { const k = el.dataset.v; S.pins = S.pins || []; const i = S.pins.indexOf(k); if (i >= 0) S.pins.splice(i, 1); else if (S.pins.length >= 4) { toast('Enintään neljä kiinnitettyä tuotetta'); return; } else S.pins.push(k); renderPins(); $('info')._h = null; renderInfo(); return; }
-    case 'shot': { $('newg').hidden = true; requestAnimationFrame(() => { try { const a = document.createElement('a'); a.download = `hoyrytehdas-paiva-${dayNo()}.png`; a.href = cv.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove(); toast('Kuvakaappaus tallennettu'); } catch (er) { toast('Kuvakaappaus ei onnistunut'); } }); return; }
+    case 'shot': { $('newg').hidden = true; const fn = `hoyrytehdas-paiva-${dayNo()}.png`;
+      requestAnimationFrame(() => cv.toBlob(blob => { if (!blob) { toast('Kuvakaappaus ei onnistunut'); return; }
+        if (dlNS) dlNS.save({ filename: fn, data: blob }).then(() => toast('Kuvakaappaus tallennettu'), er => { if (er && er.code !== 'declined') toast('Kuvakaappausta ei voi tallentaa tässä näkymässä'); });
+        else { const a = document.createElement('a'); a.download = fn; a.href = URL.createObjectURL(blob); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Kuvakaappaus tallennettu'); } }, 'image/png')); return; }
     case 'fitAll': fitFactory(); return;
     case 'fuelAll': { let n = 0, k2 = 0; for (const o of blist) if (o.t === 'boiler' || o.t === 'bigboiler') { const m = Math.min(S.inv.hiili || 0, BUILD[o.t].cap - o.fuel - (o.wood || 0)); if (m > 0) { o.fuel += m; pay({ hiili: m }); n += m; k2++; } } toast(n ? `${k2} kattilaan lisätty yhteensä ${n} hiiltä` : 'Kattilat ovat täynnä tai hiiltä ei ole'); } break;
     case 'fuel': if (b) { const n = Math.min(+el.dataset.n, S.inv.hiili || 0, BUILD[b.t].cap - b.fuel - (b.wood || 0)); if (n > 0) { b.fuel += n; pay({ hiili: n }); } } break;
