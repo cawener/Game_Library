@@ -584,6 +584,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
   <div class="panel">
     <h1>Viestiloki</h1>
     <p class="lead">Viimeisimmät 100 ilmoitusta uusimmasta vanhimpaan. Aika on peliaikaa.</p>
+    <input id="logSearch" type="search" placeholder="Hae viesteistä…" aria-label="Hae viesteistä" style="width:100%;margin:6px 0">
     <div id="logList" class="loglist"></div>
     <button class="big" data-a="log">Sulje</button>
   </div>
@@ -652,11 +653,12 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
       <label for="setAmb">Tehtaan äänet</label><span class="row2"><input type="checkbox" id="setAmb"><input type="range" id="setAmbVol" min="0" max="1" step="0.05" aria-label="Tehtaan äänten voimakkuus"></span>
       <label for="setHap">Värinä</label><span class="row2"><input type="checkbox" id="setHap"><span class="rate">Lyhyt värähdys rakentaessa (puhelin)</span></span>
       <label for="setGrid">Ruudukko</label><span class="row2"><input type="checkbox" id="setGrid"><span class="rate">Näytä aina (muuten vain rakentaessa)</span></span>
+      <label for="setBadge">Ongelmamerkit</label><span class="row2"><input type="checkbox" id="setBadge"><span class="rate">Merkit koneiden päällä</span></span>
       <label for="setNight">Vuorokausirytmi</label><span class="row2"><input type="checkbox" id="setNight"><span class="rate">Yöt ja valaistus</span></span>
       <label for="setQual">Grafiikan laatu</label><select id="setQual"><option value="">Automaattinen</option><option value="high">Tarkka</option><option value="mid">Tasapainoinen</option><option value="low">Säästö (kevyin)</option></select>
       <label for="setAuto">Automaattitallennus</label><select id="setAuto"><option value="15">15 s välein</option><option value="30">30 s välein</option><option value="60">1 min välein</option><option value="0">Pois</option></select>
     </div>
-    <div class="acts"><button class="sbtn" data-a="tutAgain">Näytä opastus uudelleen</button></div>
+    <div class="acts"><button class="sbtn" data-a="tutAgain">Näytä opastus uudelleen</button><button class="sbtn" data-a="shot">Tallenna kuvakaappaus</button></div>
     <h3>Kehittäjätila</h3>
     <div id="devBox"></div>
     <h3>Tallennuspaikat</h3>
@@ -681,7 +683,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.42';
+const VERSION = '0.50.43';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -1842,7 +1844,8 @@ function tick(dt) {
     const av = n.supply + n.boost;
     n.sat = n.last <= 0 ? (av > 0 ? 1 : 0) : Math.min(1, av / n.last);
   }
-  for (const b of blist) { const u = UPD[b.t]; if (!u) continue; if (b.off) { b.st = 'off'; b.act = 0; continue; } u(b, dt); }
+  const uk = Math.exp(-dt / 60);
+  for (const b of blist) { const u = UPD[b.t]; if (!u) continue; b._ut = (b._ut ?? (b.st === 'work' ? 1 : 0)) * uk + (b.st === 'work' ? 1 - uk : 0); if (b.off) { b.st = 'off'; b.act = 0; continue; } u(b, dt); }
   let ts = 0, td = 0, worst = 1;
   for (const n of nets) {
     n.last = n.demand; n.flow = 0;
@@ -3634,7 +3637,7 @@ function render(fdt) {
   { const sb = selected; if (sb && sb.x != null && sb.net != null && conducts(sb) && nets[sb.net]) { g.strokeStyle = 'rgba(120,200,240,.6)'; g.lineWidth = .05; g.setLineDash([.12, .08]);
       for (const o of blist) if (o !== sb && o.net === sb.net && vis(o)) { rr(o.x + .06, o.y + .06, (o.w || 1) - .12, (o.h || 1) - .12, .08); g.stroke(); } g.setLineDash([]); } }
   // problem badges above machines (always visible, like the T overlay but only for trouble)
-  if (z >= 14 && !overlay) {
+  if (z >= 14 && !overlay && PREF.badges !== false) {
     const pulse = .7 + .3 * Math.sin(t * 5);
     for (const b of blist) {
       if ((b.t === 'drill' || b.t === 'drill2') && S.diff && S.diff !== 'sandbox' && (b._lowAt == null || Math.abs(t - b._lowAt) > 2)) { b._lowAt = t;
@@ -3871,7 +3874,8 @@ document.addEventListener('pointerover', e => {
 });
 const msgLog = [];
 function toast(msg, at) { msgLog.push({ t: S ? S.time : 0, msg }); if (msgLog.length > 100) msgLog.shift(); if (!$('logM').hidden) renderLog(); toast2(msg, at); }
-function renderLog() { $('logList').innerHTML = msgLog.length ? msgLog.slice().reverse().map(m => `<div class="lg"><span>${fmtTime(m.t)}</span>${m.msg.replace(/</g, '&lt;')}</div>`).join('') : '<div class="empty">Ei viestejä vielä.</div>'; }
+function renderLog() { const ls = $('logSearch'); if (ls && !ls._k) { ls._k = 1; ls.addEventListener('input', renderLog); } const q = ((ls && ls.value) || '').trim().toLowerCase(), list = msgLog.filter(m => !q || m.msg.toLowerCase().includes(q));
+  $('logList').innerHTML = list.length ? list.slice().reverse().map(m => `<div class="lg"><span>${fmtTime(m.t)}</span>${m.msg.replace(/</g, '&lt;')}</div>`).join('') : `<div class="empty">${q ? 'Ei osumia.' : 'Ei viestejä vielä.'}</div>`; }
 function toast2(msg, at) { const d = document.createElement('div'); d.textContent = msg; if (at) { d.className = 'go'; d.title = 'Näytä kartalla'; d.textContent += ' ›'; d.addEventListener('pointerdown', e => { e.stopPropagation(); cam.x = at.x + .5; cam.y = at.y + .5; d.remove(); }); } $('toast').appendChild(d); setTimeout(() => d.remove(), at ? 5000 : 3300); }
 function setHTML(el, h) { if (el._h !== h) { el.innerHTML = h; el._h = h; } }
 
@@ -4157,6 +4161,7 @@ function renderInfo() {
   const name = b.t === 'hq' ? 'Pääkonttori' : b.t === 'station' ? stationName(b.sid) : b.t === 'mast' ? mastName(b.sid) : b.t === 'zep' ? `Rahti-ilmalaiva ${b.zid || ''}` : BUILD[b.t].n;
   let h = `<h2>${name}<button class="closex" data-a="close" aria-label="Sulje">×</button></h2>`;
   if (b._jamT != null && S.time - b._jamT < 1.5 && b._jam) h += `<div class="hint" style="margin:0 0 8px">Hihna on tukossa: kärjessä on <b>${ITEMS[b._jam].n.toLowerCase()}</b>, jota kone ei juuri nyt ota vastaan, joten muut tavarat eivät pääse perille. Ohjaa hihna koneen ohi ja rakenna väliin <b>Syöttökoura{k:inserter}</b>, joka poimii vain tarvittavat tavarat, tai erottele tavarat jakajan suodattimella.</div>`;
+  if (b._ut != null && BUILD[b.t] && (BUILD[b.t].use || ['inserter', 'longins', 'lumber', 'saw'].includes(b.t))) h += kv('Käyttöaste', `${Math.round(b._ut * 100)} % <span class="rate">· viime minuutit</span>`);
   if (b.st && STATUS[b.st]) {
     let s = STATUS[b.st][0]; if (b.st === 'low' && netOf(b)) s += ` (${Math.round(netOf(b).sat * 100)} %)`;
     if ((b.t === 'assembler' || b.t === 'assembler2') && b.st === 'idle' && RECIPES[b.rec]) { const r = RECIPES[b.rec], miss = Object.keys(r.in).filter(k => (b.inv[k] || 0) < r.in[k]); if (miss.length) s = 'Odottaa: ' + miss.map(lc).join(', '); }
@@ -4343,7 +4348,7 @@ function renderInfo() {
   if (b.t !== 'hq' && b.t !== 'train' && b.t !== 'zep' && BUILD[b.t] && unlocked(b.t)) { const outK = (b.t === 'assembler' || b.t === 'assembler2') ? b.rec : (b.t === 'smelter' || b.t === 'smelter2' || b.t === 'saw') ? (b.outT || (b.inT && tableOf(b)[b.inT] && tableOf(b)[b.inT].out)) : (b.t === 'drill' || b.t === 'drill2') ? ORE_ITEM[b.oreT || ore[idx(b.x, b.y)]] : b.t === 'lumber' ? 'puu' : b.t === 'refinery' ? 'voiteluoljy' : null;
     if (outK) h += `<div class="acts"><button class="sbtn${(S.pins || []).includes(outK) ? ' on' : ''}" data-a="pinOut" data-v="${outK}">${(S.pins || []).includes(outK) ? 'Irrota seurannasta' : 'Kiinnitä seurantaan'}: ${lc(outK)}</button></div>`; }
   h += `<div class="acts"><button class="sbtn" data-a="pipette">Rakenna samanlainen</button>${blist.filter(o => o.t === b.t).length > 1 ? `<button class="sbtn" data-a="nextSame">Seuraava samanlainen (${blist.filter(o => o.t === b.t).indexOf(b) + 1} / ${blist.filter(o => o.t === b.t).length})</button>` : ''}</div>`;
-  if (b.t !== 'hq') h += `<div class="acts">${b.t === 'train' || b.t === 'rail' || b.t === 'pipe' || b.t === 'tunnel' ? '' : '<button class="sbtn" data-a="rot">Käännä (R)</button>'}<button class="sbtn" data-a="del">Pura</button></div>`;
+  if (b.t !== 'hq') h += `<div class="acts">${b.t === 'train' || b.t === 'rail' || b.t === 'pipe' || b.t === 'tunnel' ? '' : '<button class="sbtn" data-a="rot">Käännä (R)</button>'}<button class="sbtn" data-a="del">Pura</button></div>` + (BUILD[b.t] ? `<div class="rate rew">Purku palauttaa: ${Object.keys(BUILD[b.t].cost).map(k => `<span>${icon(k)}${BUILD[b.t].cost[k]}</span>`).join(' ')}${Object.keys(contents(b)).length ? ' + sisältö' : ''}</div>` : '');
   setHTML($('info'), fillKeys(h));
 }
 
@@ -4471,6 +4476,7 @@ function doAction(el) {
     case 'cat': curCat = el.dataset.v; renderTools(); return;
     case 'nextSame': if (b) { const l = blist.filter(o => o.t === b.t), nb = l[(l.indexOf(b) + 1) % l.length]; cam.x = nb.x + (nb.w || 1) / 2; cam.y = nb.y + (nb.h || 1) / 2; openInfo(nb); } return;
     case 'pinOut': { const k = el.dataset.v; S.pins = S.pins || []; const i = S.pins.indexOf(k); if (i >= 0) S.pins.splice(i, 1); else if (S.pins.length >= 4) { toast('Enintään neljä kiinnitettyä tuotetta'); return; } else S.pins.push(k); renderPins(); $('info')._h = null; renderInfo(); return; }
+    case 'shot': { $('newg').hidden = true; requestAnimationFrame(() => { try { const a = document.createElement('a'); a.download = `hoyrytehdas-paiva-${dayNo()}.png`; a.href = cv.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove(); toast('Kuvakaappaus tallennettu'); } catch (er) { toast('Kuvakaappaus ei onnistunut'); } }); return; }
     case 'fitAll': fitFactory(); return;
     case 'fuelAll': { let n = 0, k2 = 0; for (const o of blist) if (o.t === 'boiler' || o.t === 'bigboiler') { const m = Math.min(S.inv.hiili || 0, BUILD[o.t].cap - o.fuel - (o.wood || 0)); if (m > 0) { o.fuel += m; pay({ hiili: m }); n += m; k2++; } } toast(n ? `${k2} kattilaan lisätty yhteensä ${n} hiiltä` : 'Kattilat ovat täynnä tai hiiltä ei ole'); } break;
     case 'fuel': if (b) { const n = Math.min(+el.dataset.n, S.inv.hiili || 0, BUILD[b.t].cap - b.fuel - (b.wood || 0)); if (n > 0) { b.fuel += n; pay({ hiili: n }); } } break;
@@ -5320,9 +5326,10 @@ function devTry() {
 function syncSettings() {
   renderSlots(); devAsk = false; renderDev();
   $('setVol').value = PREF.vol; $('setMusic').checked = PREF.music; $('setMusicVol').value = PREF.musicVol;
-  $('setNight').checked = !S.noNight; $('setAmb').checked = PREF.amb !== false; $('setHap').checked = PREF.haptic !== false; $('setGrid').checked = !!PREF.grid; $('setAmbVol').value = PREF.ambVol; $('setAuto').value = String(PREF.autosave); $('setQual').value = PREF.quality || '';
+  $('setNight').checked = !S.noNight; $('setAmb').checked = PREF.amb !== false; $('setHap').checked = PREF.haptic !== false; $('setGrid').checked = !!PREF.grid; $('setBadge').checked = PREF.badges !== false; $('setAmbVol').value = PREF.ambVol; $('setAuto').value = String(PREF.autosave); $('setQual').value = PREF.quality || '';
 }
-for (const id of ['setVol', 'setMusic', 'setMusicVol', 'setNight', 'setAuto', 'setQual', 'setAmb', 'setAmbVol', 'setHap', 'setGrid']) $(id).addEventListener('input', () => {
+for (const id of ['setVol', 'setMusic', 'setMusicVol', 'setNight', 'setAuto', 'setQual', 'setAmb', 'setAmbVol', 'setHap', 'setGrid', 'setBadge']) $(id).addEventListener('input', () => {
+  PREF.badges = $('setBadge').checked;
   PREF.grid = $('setGrid').checked;
   PREF.haptic = $('setHap').checked;
   PREF.amb = $('setAmb').checked; PREF.ambVol = +$('setAmbVol').value;
