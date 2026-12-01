@@ -656,6 +656,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
       <label for="setBadge">Ongelmamerkit</label><span class="row2"><input type="checkbox" id="setBadge"><span class="rate">Merkit koneiden päällä</span></span>
       <label for="setNight">Vuorokausirytmi</label><span class="row2"><input type="checkbox" id="setNight"><span class="rate">Yöt ja valaistus</span></span>
       <label for="setQual">Grafiikan laatu</label><select id="setQual"><option value="">Automaattinen</option><option value="high">Tarkka</option><option value="mid">Tasapainoinen</option><option value="low">Säästö (kevyin)</option></select>
+      <label for="setUi">Käyttöliittymän koko</label><select id="setUi"><option value="0.85">Pieni</option><option value="1">Normaali</option><option value="1.15">Suuri</option><option value="1.3">Erittäin suuri</option></select>
       <label for="setAuto">Automaattitallennus</label><select id="setAuto"><option value="15">15 s välein</option><option value="30">30 s välein</option><option value="60">1 min välein</option><option value="0">Pois</option></select>
     </div>
     <div class="acts"><button class="sbtn" data-a="tutAgain">Näytä opastus uudelleen</button><button class="sbtn" data-a="shot">Tallenna kuvakaappaus</button></div>
@@ -683,7 +684,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.43';
+const VERSION = '0.50.44';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -1698,7 +1699,7 @@ const UPD = {
     const outs = b.filt ? (b.buf[0] === b.filt ? [0] : [1, 3]) : [0, 1, 3], L = outs.length;
     for (let k = 0; k < L; k++) {
       const d = (b.d + outs[(b.rr + k) % L]) % 4;
-      if (insertAt(b.x + DX[d], b.y + DY[d], b.buf[0], d, b)) { b.buf.shift(); b.rr = (b.rr + k + 1) % 3; break; }
+      if (insertAt(b.x + DX[d], b.y + DY[d], b.buf[0], d, b)) { const rl = outs[(b.rr + k) % L]; (b._oc = b._oc || {})[rl] = (b._oc[rl] || 0) + 1; b.buf.shift(); b.rr = (b.rr + k + 1) % 3; break; }
     }
   },
   // smart splitter: outs[rel] = item → only that item, null → everything without its own output ("muut"), '-' → closed
@@ -1711,7 +1712,7 @@ const UPD = {
     b.st = 'work';
     for (let k = 0; k < cand.length; k++) {
       const rel = cand[(b.rr + k) % cand.length], d = (b.d + rel) % 4;
-      if (insertAt(b.x + DX[d], b.y + DY[d], it, d, b)) { b.buf.shift(); b.rr = (b.rr + k + 1) % 6; return; }
+      if (insertAt(b.x + DX[d], b.y + DY[d], it, d, b)) { (b._oc = b._oc || {})[rel] = (b._oc[rel] || 0) + 1; b.buf.shift(); b.rr = (b.rr + k + 1) % 6; return; }
     }
   },
 };
@@ -2109,7 +2110,7 @@ function trainRenderPos(tr) {
   else { const n2 = tr.path[1]; if (n2) { const dN = dirOf(n2.x - n.x, n2.y - n.y); if (dN !== dT && (dN + 2) % 4 !== dT) r = railTurnPos(n.x, n.y, dT, dN, t - .5); } }
   if (r) { tr.rx = r[0]; tr.ry = r[1]; tr.rang = r[2]; }
 }
-function moveOne(from, to) { for (const k in from.inv) { from.inv[k]--; from.n--; if (!from.inv[k]) delete from.inv[k]; to.inv[k] = (to.inv[k] || 0) + 1; to.n++; return; } }
+function moveOne(from, to) { if (from.t === 'train') from.carried = (from.carried || 0) + 1; for (const k in from.inv) { from.inv[k]--; from.n--; if (!from.inv[k]) delete from.inv[k]; to.inv[k] = (to.inv[k] || 0) + 1; to.n++; return; } }
 function updateTrains(dt) {
   const CAP = BUILD.train.cap;
   for (const tr of trains) {
@@ -2133,7 +2134,7 @@ function updateTrains(dt) {
       }
       if (tr.st === 'move' && !tr.path.length) {
         const s2 = grid[idx(tr.x, tr.y)];
-        if (s2 && s2.t === 'station' && s2.sid === tr.tgt) { tr.st = s2.mode; tr.wait = 0; tr.tmr = 0; } else tr.st = 'idle';
+        if (s2 && s2.t === 'station' && s2.sid === tr.tgt) { tr.trips = (tr.trips || 0) + 1; tr.st = s2.mode; tr.wait = 0; tr.tmr = 0; } else tr.st = 'idle';
       }
     } else if (tr.st === 'load' || tr.st === 'unload') {
       const s2 = grid[idx(tr.x, tr.y)];
@@ -3956,7 +3957,12 @@ $('tools').addEventListener('pointerover', e => {
   else showTip(b, `<b>${BUILD[k].n}</b><div>${BUILD[k].desc}</div>${costHTML(BUILD[k].cost)}`);
 });
 $('tools').addEventListener('wheel', e => { const r = $('tools').querySelector('.row'); if (r && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { r.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
-$('tools').addEventListener('pointerout', () => { $('tip').hidden = true; });
+$('tools').addEventListener('pointerout', e => { if (e.pointerType !== 'touch') $('tip').hidden = true; });
+let lpAt = 0;
+{ let lpT = null; $('tools').addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; const b = e.target.closest('[data-tool]'); if (!b) return; clearTimeout(lpT);
+    lpT = setTimeout(() => { b.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })); lpAt = performance.now(); buzz(10); setTimeout(() => { $('tip').hidden = true; }, 3500); }, 450); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tools').addEventListener(ev, () => clearTimeout(lpT));
+  $('tools').addEventListener('click', e => { if (performance.now() - lpAt < 1500) { lpAt = 0; e.stopImmediatePropagation(); } }, true); }
 $('tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) selectTool(b.dataset.tool); });
 
 function selectTool(k) {
@@ -4297,7 +4303,7 @@ function renderInfo() {
     case 'train': {
       h += `<div class="acts"><button class="sbtn${follow === b ? ' on' : ''}" data-a="follow">${follow === b ? 'Lopeta seuraaminen' : 'Seuraa kameralla'}</button></div>`;
       if (b.st === 'move' && b.path && b.path.length && b.tgt != null) h += kv('Matkalla', `${stationName(b.tgt)} · noin ${fmtDur(b.path.length / BUILD.train.speed)}`);
-      h += kv('Lasti', `${b.n} / ${BUILD.train.cap}`) + prog(b.n / BUILD.train.cap);
+      h += kv('Lasti', `${b.n} / ${BUILD.train.cap}`) + prog(b.n / BUILD.train.cap) + kv('Matkoja', b.trips || 0) + kv('Kuljetettu yhteensä', fmt(b.carried || 0));
       const ks = Object.keys(b.inv);
       h += ks.map(k => `<div class="irow" data-item="${k}">${icon(k)}<span class="n">${ITEMS[k].n}</span><span class="c">${b.inv[k]}</span></div>`).join('');
       const all = blist.filter(x => x.t === 'station').sort((a, c) => a.sid - c.sid);
@@ -4316,6 +4322,7 @@ function renderInfo() {
       break;
     }
     case 'splitter': {
+      if (b._oc) h += kv('Lähteneet', `vasen ${b._oc[3] || 0} · eteen ${b._oc[0] || 0} · oikea ${b._oc[1] || 0}`);
       h += kv('Puskurissa', b.buf.length ? b.buf.map(i => icon(i)).join(' ') : '–');
       h += '<h3>Suodatin</h3><p class="pat-desc">' + (b.filt ? `${ITEMS[b.filt].n} jatkaa suoraan, muut tavarat ohjataan sivuille.` : 'Ei suodatinta: tavarat jaetaan tasan kolmeen suuntaan.') + '</p>';
       h += `<div class="filt"><button class="${b.filt ? '' : 'on'}" data-a="filt" data-v="" title="Ei suodatinta" aria-label="Ei suodatinta">–</button>` +
@@ -4323,6 +4330,7 @@ function renderInfo() {
       break;
     }
     case 'smartsplit': {
+      if (b._oc) h += kv('Lähteneet', `vasen ${b._oc[3] || 0} · eteen ${b._oc[0] || 0} · oikea ${b._oc[1] || 0}`);
       const o = b.outs || {}, sel = b._ssSel != null ? b._ssSel : 0, NM = { 3: 'Vasen', 0: 'Eteen', 1: 'Oikea' };
       const lbl = v => v == null ? 'muut' : v === '-' ? 'suljettu' : ITEMS[v].n.toLowerCase();
       h += kv('Puskurissa', b.buf.length ? b.buf.map(i => icon(i)).join(' ') : '–');
@@ -5096,7 +5104,8 @@ function restore(str) {
   if (S.tut == null) S.tut = S.level > 0 || blist.length > 6 ? 99 : 0;
   if (o.v === 1) { give('putki', 80); setTimeout(() => toast('Päivitys: höyry kulkee nyt putkissa. Sait 80 putkea – yhdistä koneet kattiloihin Höyryputkella.'), 600); }
 }
-function save() { try { localStorage.setItem(SAVE_KEY, serialize()); return true; } catch (e) { return false; } }
+let lastSaveAt = 0;
+function save() { try { localStorage.setItem(SAVE_KEY, serialize()); lastSaveAt = Date.now(); return true; } catch (e) { return false; } }
 function syncHelp() {
   const pend = !!(S && S.diffPending);
   $('diffPick').hidden = !pend; $('helpClose').hidden = pend;
@@ -5227,7 +5236,8 @@ try { muted = localStorage.getItem('hoyrytehdas-mute') === '1'; } catch (e) {}
 const PREF = { vol: .8, music: true, musicVol: .5, autosave: 30, amb: true, ambVol: .6 };
 try { Object.assign(PREF, JSON.parse(localStorage.getItem('hoyrytehdas-prefs') || '{}')); } catch (e) {}
 function applyQuality() { const q = PREF.quality || (matchMedia('(pointer: coarse)').matches ? 'mid' : 'high'); QUAL_CAP = QUALS[q] || 2; resize(); }
-applyQuality();
+function applyUi() { const z = PREF.ui || 1; for (const id of ['tools', 'invP', 'goalP', 'mini', 'info', 'pins', 'tutP', 'toolsTog', 'zoomBtns', 'mtabs', 'bhint']) { const e = document.getElementById(id); if (e) e.style.zoom = z === 1 ? '' : z; } updToolsB(); }
+applyQuality(); setTimeout(applyUi, 0);
 if (PREF.toolsHidden) document.body.classList.add('toolsHidden');
 function savePrefs() { try { localStorage.setItem('hoyrytehdas-prefs', JSON.stringify(PREF)); } catch (e) {} }
 let masterG = null, musicG = null;
@@ -5330,10 +5340,12 @@ function devTry() {
 }
 function syncSettings() {
   renderSlots(); devAsk = false; renderDev();
+  { let el = $('lastSave'); if (!el) { el = document.createElement('p'); el.id = 'lastSave'; el.className = 'rate'; $('slots').before(el); } el.textContent = lastSaveAt ? `Viimeksi tallennettu ${Math.max(0, Math.round((Date.now() - lastSaveAt) / 1000))} s sitten.` : 'Peliä ei ole vielä tallennettu tämän istunnon aikana.'; }
   $('setVol').value = PREF.vol; $('setMusic').checked = PREF.music; $('setMusicVol').value = PREF.musicVol;
-  $('setNight').checked = !S.noNight; $('setAmb').checked = PREF.amb !== false; $('setHap').checked = PREF.haptic !== false; $('setGrid').checked = !!PREF.grid; $('setBadge').checked = PREF.badges !== false; $('setAmbVol').value = PREF.ambVol; $('setAuto').value = String(PREF.autosave); $('setQual').value = PREF.quality || '';
+  $('setNight').checked = !S.noNight; $('setAmb').checked = PREF.amb !== false; $('setHap').checked = PREF.haptic !== false; $('setGrid').checked = !!PREF.grid; $('setUi').value = String(PREF.ui || 1); $('setBadge').checked = PREF.badges !== false; $('setAmbVol').value = PREF.ambVol; $('setAuto').value = String(PREF.autosave); $('setQual').value = PREF.quality || '';
 }
-for (const id of ['setVol', 'setMusic', 'setMusicVol', 'setNight', 'setAuto', 'setQual', 'setAmb', 'setAmbVol', 'setHap', 'setGrid', 'setBadge']) $(id).addEventListener('input', () => {
+for (const id of ['setVol', 'setMusic', 'setMusicVol', 'setNight', 'setAuto', 'setQual', 'setAmb', 'setAmbVol', 'setHap', 'setGrid', 'setBadge', 'setUi']) $(id).addEventListener('input', () => {
+  PREF.ui = +$('setUi').value || 1; applyUi();
   PREF.badges = $('setBadge').checked;
   PREF.grid = $('setGrid').checked;
   PREF.haptic = $('setHap').checked;
