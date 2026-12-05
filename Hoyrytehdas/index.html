@@ -240,6 +240,11 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 .rew { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .rew span { display: inline-flex; align-items: center; gap: 3px; } .rew .ic { width: 18px; height: 18px; }
 .irow.low .c { color: var(--bad); }
 .filt button { position: relative; } .filt .fc { position: absolute; right: 1px; bottom: 0; font-size: 9px; color: var(--brass-light); text-shadow: 0 1px 1px #000; pointer-events: none; }
+#tsearch { position: fixed; left: 50%; top: calc(var(--topH, 48px) + 10px); transform: translateX(-50%); z-index: 60; width: min(340px, calc(100vw - 32px)); background: #1e1712; border: 1px solid var(--brass, #b08d57); border-radius: 8px; padding: 8px; z-index: 90; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
+#tsearch input { width: 100%; box-sizing: border-box; font-size: 16px; }
+#tsList button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin-top: 4px; padding: 6px 8px; background: rgba(255,255,255,.04); border: 1px solid transparent; border-radius: 5px; color: inherit; font: inherit; cursor: pointer; }
+#tsList button.on, #tsList button:hover { border-color: var(--brass, #b08d57); background: rgba(176,141,87,.15); }
+#tsList .lk { opacity: .45; } #tsList small { margin-left: auto; opacity: .7; }
 #toast div { background: rgba(20,15,11,.95); border: 1px solid var(--brass); border-radius: 4px; padding: 7px 14px; font-size: 14px; animation: fade 3.2s forwards; }
 @keyframes fade { 0%{opacity:0;transform:translateY(-6px)} 8%{opacity:1;transform:none} 80%{opacity:1} 100%{opacity:0} }
 
@@ -493,6 +498,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 <div id="mtip" hidden></div>
 <div id="ovl" hidden></div>
 <div id="toast"></div>
+<div id="tsearch" hidden><input id="tsIn" type="search" placeholder="Hae rakennusta…" aria-label="Hae rakennusta" autocomplete="off"><div id="tsList"></div></div>
 <div id="pins" aria-label="Kiinnitetyt tuotteet" hidden></div>
 <div id="bhint" hidden></div>
 <div id="zoomBtns"><button data-a="zoom" data-v="1" aria-label="Lähennä">+</button><button data-a="zoom" data-v="-1" aria-label="Loitonna">&#8722;</button></div>
@@ -685,7 +691,7 @@ button:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2p
 /* =========================================================
    DATA
    ========================================================= */
-const VERSION = '0.50.45';
+const VERSION = '0.50.46';
 const W = 128, H = 128, GAP = 0.3, STEP = 1 / 30;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const SAVE_KEY = 'hoyrytehdas-save-v1';
@@ -1710,20 +1716,22 @@ const UPD = {
     if (!b.filt) { b.st = 'norecipe'; return; }
     if (b.hold) { if (pushFront(b, b.hold)) { b.hold = null; b.st = 'work'; } else { b.st = 'blocked'; return; } }
     b.tm = (b.tm || 0) - dt; if (b.tm > 0) return; b.tm = .12;
-    if ((S.inv[b.filt] || 0) <= (b.keep || 0)) { b.st = 'idle'; return; }
+    if ((S.inv[b.filt] || 0) <= (b.keep || 0)) { if (b.st === 'work' && !b._dry) { b._dry = 1; toast(`Noutolaituri: ${lc(b.filt)} loppui varastosta`, b); } b.st = 'idle'; return; }
+    b._dry = 0;
     if (pushFront(b, b.filt)) { takeStock(b.filt, b.keep); b.st = 'work'; } else b.st = 'blocked';
   },
   // HQ output: feeds the chosen product onto belts that lead away from it
   hq(b, dt) {
     if (!b.outI) return;
     b.tm = (b.tm || 0) - dt; if (b.tm > 0) return; b.tm = .12;
-    if ((S.inv[b.outI] || 0) <= (b.keep || 0)) return;
+    if ((S.inv[b.outI] || 0) <= (b.keep || 0)) { if (!b._dry && b._fed) { b._dry = 1; toast(`Pääkonttori: ${lc(b.outI)} loppui varastosta`, b); } return; }
+    b._dry = 0;
     const w = b.w || 3, sides = [];
     for (let k = 0; k < w; k++) sides.push([b.x + k, b.y - 1, 0], [b.x + w, b.y + k, 1], [b.x + k, b.y + w, 2], [b.x - 1, b.y + k, 3]);
     b._ri = b._ri || 0;
     for (let j = 0; j < sides.length; j++) { const [x, y, d] = sides[(b._ri + j) % sides.length]; if (!inB(x, y)) continue; const o = grid[idx(x, y)];
       if (!o || !isPlainBelt(o) || o.d !== d) continue;
-      if (insertAt(x, y, b.outI, d, b)) { takeStock(b.outI, b.keep); b._ri = (b._ri + j + 1) % sides.length; return; } }
+      if (insertAt(x, y, b.outI, d, b)) { b._fed = 1; takeStock(b.outI, b.keep); b._ri = (b._ri + j + 1) % sides.length; return; } }
   },
   station(b, dt) { if (b.mode === 'unload') outFront(b, dt, 0.06); },
   splitter(b) {
@@ -3962,6 +3970,7 @@ function renderTools() {
   if (unlocked('fastbelt')) h += `<button class="tool${tool === 'upgrade' ? ' on' : ''}" data-tool="upgrade" aria-label="Päivitä alue"><span class="k">U</span><img src="${TURL.upgrade}" alt=""><span class="nm">Päivitä</span></button>`;
   h += `<button class="tool${tool === 'remove' ? ' on' : ''}" data-tool="remove" aria-label="Pura"><span class="k">Del</span><img src="${TURL.remove}" alt=""><span class="nm">Pura</span></button>`;
   h += `<button class="tool" data-a="rotTool" aria-label="Käännä"><span class="k">R</span><span class="big-ch">&#x21bb;</span><span class="nm">Käännä</span></button>`;
+  h += `<button class="tool" data-a="tsearch" aria-label="Hae rakennusta"><span class="k l">/</span><span class="big-ch">&#x1F50D;&#xFE0E;</span><span class="nm">Hae</span></button>`;
   h += `<button class="tool" data-a="undoBtn" aria-label="Kumoa"${hist.length ? '' : ' disabled'}><span class="k l">Ctrl+Z${hist.length ? ' · ' + hist.length : ''}</span><span class="big-ch">&#x21b6;</span><span class="nm">Kumoa</span></button>`;
   if ((S.ghosts || []).length) h += `<button class="tool" data-a="ghostClear" aria-label="Peru suunnitelmat"><span class="k">${S.ghosts.length}</span><span class="big-ch">&#9003;</span><span class="nm">Peru suunn.</span></button>`;
   h += `<button class="tool${overlay ? ' on' : ''}" data-a="ovlBtn" aria-label="Tilanäkymä"><span class="k">T</span><span class="big-ch">&#x25d0;</span><span class="nm">${['Näkymä', 'Tila', 'Höyry', 'Malmit'][overlay]}</span></button>`;
@@ -4005,6 +4014,22 @@ let lpAt = 0;
   $('tools').addEventListener('click', e => { if (performance.now() - lpAt < 1500) { lpAt = 0; e.stopImmediatePropagation(); } }, true); }
 $('tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) selectTool(b.dataset.tool); });
 
+function tsMatches() { const q = ($('tsIn').value || '').trim().toLowerCase();
+  return TOOL_ORDER.filter(k => BUILD[k] && (!q || BUILD[k].n.toLowerCase().includes(q) || (BUILD[k].desc || '').toLowerCase().includes(q))).sort((a, c) => unlocked(c) - unlocked(a) || (q && BUILD[c].n.toLowerCase().startsWith(q)) - (q && BUILD[a].n.toLowerCase().startsWith(q))).slice(0, 8); }
+let tsSel = 0;
+function renderTs() { const m = tsMatches(); tsSel = Math.min(tsSel, Math.max(0, m.length - 1));
+  $('tsList').innerHTML = m.length ? m.map((k, i) => `<button class="${i === tsSel ? 'on' : ''}${unlocked(k) ? '' : ' lk'}" data-k="${k}">${BUILD[k].n}<small>${unlocked(k) ? (BUILD[k].key ? BUILD[k].key.toUpperCase() : '') : 'lukittu'}</small></button>`).join('') : '<div class="empty">Ei osumia.</div>'; }
+function openTs() { $('tsearch').hidden = false; $('tsIn').value = ''; tsSel = 0; renderTs(); setTimeout(() => $('tsIn').focus(), 0); }
+function closeTs() { $('tsearch').hidden = true; $('tsIn').blur(); }
+function pickTs(k) { if (!k) return; if (!unlocked(k)) { toast(`${BUILD[k].n} on vielä lukittu`); return; } closeTs(); if (tool !== k) selectTool(k); }
+$('tsIn').addEventListener('input', () => { tsSel = 0; renderTs(); });
+$('tsIn').addEventListener('keydown', e => { const m = tsMatches();
+  if (e.key === 'ArrowDown') { e.preventDefault(); tsSel = Math.min(m.length - 1, tsSel + 1); renderTs(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); tsSel = Math.max(0, tsSel - 1); renderTs(); }
+  else if (e.key === 'Enter') { e.preventDefault(); pickTs(m[tsSel]); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTs(); } });
+window.addEventListener('pointerdown', e => { if (!$('tsearch').hidden && !e.target.closest('#tsearch,[data-a=tsearch]')) closeTs(); }, true);
+$('tsList').addEventListener('click', e => { const bt = e.target.closest('[data-k]'); if (bt) pickTs(bt.dataset.k); });
 function selectTool(k) {
   if (k && BUILD[k] && !unlocked(k)) return;
   if (k === 'paste' && !S.clip) return;
@@ -4387,10 +4412,12 @@ function renderInfo() {
       break;
     }
     case 'inserter': case 'longins': h += kv('Siirtää', `${fmtR(rateOfB(b))}/min <span class="rate">· enintään ${Math.round(60 / (.6 / UP_SPEED[upl(b)]))}/min</span>`) + (b._hold ? kv('Viimeksi', `${icon(b._hold)} ${ITEMS[b._hold].n}`) : ''); break;
-    case 'belt': case 'fastbelt': h += kv('Läpivirtaus', `${fmtR(rateOfB(b))}/min <span class="rate">· enintään ${Math.round(BUILD[b.t].speed / GAP * 60)}/min</span>`) + kv('Tavaroita', b.items.length) + kv('Nopeus', BUILD[b.t].speed + ' ruutua/s') + (b.pipe ? kv('Alla', 'höyryputki') : ''); break;
+    case 'belt': case 'fastbelt': h += kv('Läpivirtaus', `${fmtR(rateOfB(b))}/min <span class="rate">· enintään ${Math.round(BUILD[b.t].speed / GAP * 60)}/min</span>`) + kv('Tavaroita', b.items.length) + kv('Nopeus', BUILD[b.t].speed + ' ruutua/s') + (b.pipe ? kv('Alla', 'höyryputki') : '') + (b.items.length ? '<div class="acts"><button class="sbtn" data-a="beltClear">Tyhjennä varastoon</button><button class="sbtn" data-a="lineClear">Tyhjennä koko linja</button></div>' : ''); break;
     case 'hq': {
       h += '<p class="pat-desc">Kaikki tänne kuljetettu siirtyy varastoosi. Kuljettimet voivat tulla mistä tahansa sivusta.</p>';
       h += `<h3>Syötä ulos</h3><p class="pat-desc">${b.outI ? `${ITEMS[b.outI].n} syötetään kuljettimille, jotka lähtevät pääkonttorista poispäin (${outRate(b.outI)}/min).` : 'Valitse tuote, niin pääkonttori syöttää sitä varastosta kuljettimille, jotka osoittavat siitä poispäin.'}</p>`;
+      { const w = b.w || 3; let nOut = 0; for (let k = 0; k < w; k++) for (const [x, y, d] of [[b.x + k, b.y - 1, 0], [b.x + w, b.y + k, 1], [b.x + k, b.y + w, 2], [b.x - 1, b.y + k, 3]]) { if (!inB(x, y)) continue; const o = grid[idx(x, y)]; if (o && isPlainBelt(o) && o.d === d) nOut++; }
+        if (b.outI) h += nOut ? kv('Lähteviä kuljettimia', nOut) : '<p class="rate" style="color:#e0a060">Yhtään kuljetinta ei osoita pääkonttorista poispäin. Rakenna kuljetin sen viereen suunta ulospäin.</p>'; }
       h += filtPicker({ filt: b.outI }, 'hqOut') + keepPicker(b);
       const cnt = {}, toC = {}; for (const d of deliv) { cnt[d.i] = (cnt[d.i] || 0) + 1; if (d.c) toC[d.i] = (toC[d.i] || 0) + 1; }
       const ks = Object.keys(cnt);
@@ -4403,7 +4430,7 @@ function renderInfo() {
   if (UPGRADABLE[b.t]) h += upgradeHTML(b);
   if (b.t && BUILD[b.t] && b.t !== 'train') { const has = Object.keys(cfgOfB(b)).length > 0, can = cfgClip && CFG_FAMILY(cfgClip.t) === CFG_FAMILY(b.t);
     if (has || can) h += `<div class="acts">${has ? '<button class="sbtn" data-a="cfgCopy">Kopioi asetukset</button>' : ''}${can ? '<button class="sbtn" data-a="cfgPaste">Liitä asetukset</button>' : ''}</div>`; }
-  if (OFFABLE(b.t)) h += `<div class="acts"><button class="sbtn${b.off ? ' on' : ''}" data-a="offTog">${b.off ? '&#9654; Käynnistä' : '&#10074;&#10074; Pysäytä'} (P)</button></div>`;
+  if (OFFABLE(b.t)) h += `<div class="acts"><button class="sbtn${b.off ? ' on' : ''}" data-a="offTog">${b.off ? '&#9654; Käynnistä' : '&#10074;&#10074; Pysäytä'} (P)</button>${blist.filter(o => o.t === b.t).length > 1 ? `<button class="sbtn" data-a="offAll">${b.off ? 'Käynnistä' : 'Pysäytä'} kaikki ${blist.filter(o => o.t === b.t).length}</button>` : ''}</div>`;
   if (b.t !== 'hq' && b.t !== 'train' && b.t !== 'zep' && BUILD[b.t] && unlocked(b.t)) { const outK = (b.t === 'assembler' || b.t === 'assembler2') ? b.rec : (b.t === 'smelter' || b.t === 'smelter2' || b.t === 'saw') ? (b.outT || (b.inT && tableOf(b)[b.inT] && tableOf(b)[b.inT].out)) : (b.t === 'drill' || b.t === 'drill2') ? ORE_ITEM[b.oreT || ore[idx(b.x, b.y)]] : b.t === 'lumber' ? 'puu' : b.t === 'refinery' ? 'voiteluoljy' : null;
     if (outK) h += `<div class="acts"><button class="sbtn${(S.pins || []).includes(outK) ? ' on' : ''}" data-a="pinOut" data-v="${outK}">${(S.pins || []).includes(outK) ? 'Irrota seurannasta' : 'Kiinnitä seurantaan'}: ${lc(outK)}</button></div>`; }
   h += `<div class="acts"><button class="sbtn" data-a="pipette">Rakenna samanlainen</button>${blist.filter(o => o.t === b.t).length > 1 ? `<button class="sbtn" data-a="nextSame">Seuraava samanlainen (${blist.filter(o => o.t === b.t).indexOf(b) + 1} / ${blist.filter(o => o.t === b.t).length})</button>` : ''}</div>`;
@@ -4474,6 +4501,8 @@ function doAction(el) {
     case 'rmMode': PREF.rmArea = el.dataset.v === '1'; savePrefs(); renderBHint(); return;
     case 'cfgCopy': if (b) copyCfg(b); return;
     case 'cfgPaste': if (b) pasteCfg(b); return;
+    case 'tsearch': openTs(); return;
+    case 'offAll': if (b && OFFABLE(b.t)) { const v = !b.off; let n = 0; for (const o of blist) if (o.t === b.t) { o.off = v; n++; } sfx('place'); toast(`${BUILD[b.t].n} ×${n}: ${v ? 'pysäytetty' : 'käynnissä'}`); } break;
     case 'offTog': if (b && OFFABLE(b.t)) { b.off = !b.off; sfx('place'); toast(`${BUILD[b.t].n}: ${b.off ? 'pysäytetty' : 'käynnissä'}`); } break;
     case 'toolClear': selectTool(tool); return;
     case 'marksTog': marksOpen = !marksOpen; renderMarks(); return;
@@ -4547,6 +4576,13 @@ function doAction(el) {
     case 'fuelW': if (b) { const n = Math.min(+el.dataset.n, S.inv.puu || 0, BUILD[b.t].cap - b.fuel - (b.wood || 0)); if (n > 0) { b.wood = (b.wood || 0) + n; pay({ puu: n }); } } break;
     case 'rec': if (b) setRecipe(b, el.dataset.v); break;
     case 'chestOut': if (b) b.outOn = !b.outOn; break;
+    case 'beltClear': if (b && b.items) { let n = 0; for (const it of b.items) { give(it.i, 1); n++; } b.items = []; sfx('place'); toast(`${n} tavaraa palautettu varastoon`); } break;
+    case 'lineClear': if (b && b.items) { // follow connected plain belts both ways
+      const seen = new Set([b]), q = [b]; let n = 0;
+      while (q.length) { const c = q.pop(); for (let d = 0; d < 4; d++) { const x = c.x + DX[d], y = c.y + DY[d]; if (!inB(x, y)) continue; const o = grid[idx(x, y)]; if (!o || seen.has(o) || !o.items || !isPlainBelt(o)) continue;
+          if (d === c.d || (o.d + 2) % 4 === d) { seen.add(o); q.push(o); } } }
+      for (const c of seen) { for (const it of c.items) { give(it.i, 1); n++; } c.items = []; }
+      sfx('place'); toast(`${seen.size} kuljetinta tyhjennetty, ${n} tavaraa varastoon`); } break;
     case 'chestTake': if (b) { for (const k in b.inv) give(k, b.inv[k]); b.inv = {}; b.n = 0; } break;
   }
   renderInfo(); renderInv();
@@ -5094,6 +5130,7 @@ window.addEventListener('keydown', e => {
     if (k === 'escape' || (k === 'i' && !$('stats').hidden) || (k === 'k' && !$('book').hidden) || (k === 'o' && !$('logM').hidden) || (k === 'l' && !$('bpM').hidden)) modals.forEach(id => { $(id).hidden = true; });
     return;
   }
+  if (e.key === '/') { e.preventDefault(); openTs(); return; }
   keys.add(k);
   if (k === 'r') {
     const b = !tool && hover && inB(hover.x, hover.y) ? grid[idx(hover.x, hover.y)] : null;
