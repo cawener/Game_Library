@@ -1,0 +1,184 @@
+// shop.js — tallennus (localStorage), päivitykset, kenttien avaaminen ja tallin käyttöliittymä.
+
+'use strict';
+
+const SAVE_KEY = 'maastoajo.save.v1';
+
+const UPGRADES = [
+  {
+    id: 'engine',
+    name: 'Moottori',
+    max: 5,
+    prices: [400, 900, 1800, 3200, 5500],
+    info: (l) => (l ? `Teho +${l * 20} %` : 'Vakio 3B-diesel'),
+  },
+  {
+    id: 'suspension',
+    name: 'Jousitus',
+    max: 5,
+    prices: [300, 700, 1400, 2600, 4500],
+    info: (l) => (l ? `Taso ${l}: parempi vaimennus` : 'Vakiolehtijouset'),
+  },
+  {
+    id: 'tires',
+    name: 'Renkaat',
+    max: 2,
+    prices: [1200, 3500],
+    info: (l) => `${TIRE_SIZES[l].inch}" maastorenkaat`,
+  },
+  {
+    id: 'tank',
+    name: 'Polttoainetankki',
+    max: 4,
+    prices: [350, 800, 1600, 3000],
+    info: (l) => `Tilavuus ${100 + 30 * l} %`,
+  },
+  {
+    id: 'winch',
+    name: 'Vinssi',
+    max: 1,
+    prices: [2500],
+    info: (l) => (l ? 'Asennettu: pidä ↑ / W puun lähellä' : 'Vetää auton kohti lähintä puuta'),
+  },
+];
+
+function defaultSave() {
+  return {
+    coins: 0,
+    upgrades: { engine: 0, suspension: 0, tires: 0, tank: 0, winch: 0 },
+    unlocked: { maaseutu: true },
+    best: {},
+    level: 'maaseutu',
+    muted: false,
+    tips: {},
+  };
+}
+
+function loadSave() {
+  const s = defaultSave();
+  try {
+    const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (raw) {
+      Object.assign(s, raw);
+      s.upgrades = { ...defaultSave().upgrades, ...raw.upgrades };
+      s.unlocked = { ...raw.unlocked, maaseutu: true };
+      s.best = { ...raw.best };
+      s.tips = { ...raw.tips };
+    }
+    // Vanha versio tallensi vain ennätyksen.
+    const old = Number(localStorage.getItem('maastoajo.best'));
+    if (old && !s.best.maaseutu) s.best.maaseutu = old;
+  } catch (e) {
+    /* rikkinäinen tallennus -> oletukset */
+  }
+  if (!LEVELS[s.level] || !s.unlocked[s.level]) s.level = 'maaseutu';
+  return s;
+}
+
+function writeSave(s) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(s));
+  } catch (e) {
+    /* yksityinen selaustila tms. */
+  }
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function coinLabel(n) {
+  const span = el('span', 'coins');
+  span.append(el('i', 'coin-icon'), document.createTextNode(String(n)));
+  return span;
+}
+
+// Rakentaa tallin näkymän. handlers: { onDrive, onLevel, onChange, onMute }
+function renderGarage(root, save, handlers) {
+  root.innerHTML = '';
+  const wrap = el('div', 'garage');
+
+  const head = el('div', 'g-head');
+  head.append(el('h1', null, 'Maastoajo'), coinLabel(save.coins));
+  wrap.append(head);
+
+  // Kentät
+  wrap.append(el('h2', null, 'Kenttä'));
+  const levels = el('div', 'levels');
+  for (const id of LEVEL_ORDER) {
+    const L = LEVELS[id];
+    const card = el('div', 'level-card' + (save.level === id ? ' selected' : ''));
+    card.append(el('b', null, L.name), el('small', null, L.desc));
+    const best = save.best[id];
+    card.append(el('small', 'best', best ? `Ennätys ${best} m` : ' '));
+    const btn = el('button');
+    if (save.unlocked[id]) {
+      btn.textContent = save.level === id ? 'Valittu' : 'Valitse';
+      btn.disabled = save.level === id;
+      btn.onclick = () => handlers.onLevel(id);
+    } else {
+      btn.append('Avaa ', coinLabel(L.unlockCost));
+      btn.disabled = save.coins < L.unlockCost;
+      btn.onclick = () => {
+        save.coins -= L.unlockCost;
+        save.unlocked[id] = true;
+        writeSave(save);
+        handlers.onLevel(id);
+      };
+    }
+    card.append(btn);
+    levels.append(card);
+  }
+  wrap.append(levels);
+
+  // Päivitykset
+  wrap.append(el('h2', null, 'Talli: BJ40'));
+  const ups = el('div', 'upgrades');
+  for (const u of UPGRADES) {
+    const lvl = save.upgrades[u.id];
+    const row = el('div', 'up-row');
+    const name = el('div', 'up-name');
+    name.append(el('b', null, u.name));
+    const pips = el('span', 'pips');
+    for (let i = 0; i < u.max; i++) pips.append(el('i', i < lvl ? 'on' : ''));
+    name.append(pips, el('small', null, u.info(lvl)));
+    const btn = el('button');
+    if (lvl >= u.max) {
+      btn.textContent = 'MAX';
+      btn.disabled = true;
+    } else {
+      const price = u.prices[lvl];
+      btn.append(coinLabel(price));
+      btn.title = 'Seuraava: ' + u.info(lvl + 1);
+      btn.disabled = save.coins < price;
+      btn.onclick = () => {
+        save.coins -= price;
+        save.upgrades[u.id] = lvl + 1;
+        writeSave(save);
+        handlers.onChange();
+      };
+    }
+    row.append(name, btn);
+    ups.append(row);
+  }
+  wrap.append(ups);
+
+  const actions = el('div', 'g-actions');
+  const drive = el('button', 'primary', 'Aja!');
+  drive.onclick = handlers.onDrive;
+  const mute = el('button', 'ghost', save.muted ? '🔇 Äänet pois' : '🔊 Äänet');
+  mute.onclick = handlers.onMute;
+  actions.append(mute, drive);
+  wrap.append(
+    el(
+      'p',
+      'help',
+      'Kaasu → / D · Jarru ja peruutus ← / A · Alavaihde 4L ↓ / S · Vinssi ↑ / W · Tauko Esc'
+    )
+  );
+  wrap.append(actions);
+  root.append(wrap);
+}

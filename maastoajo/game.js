@@ -1,84 +1,133 @@
-// game.js — pelisilmukka, syöte, kamera, HUD, kaatumisen tunnistus ja ennätys.
+// game.js — pelisilmukka, syöte, kamera, HUD, polttoaine, kaatumisen tunnistus ja valikot.
 
 'use strict';
 
 const DT = 1 / 60;
 const SPAWN_X = 2;
-const BEST_KEY = 'maastoajo.best';
 const UPSIDE_DOWN_LIMIT = 1.5; // sekuntia katollaan ennen game overia
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const overlay = document.getElementById('overlay');
-const overlayTitle = document.getElementById('overlay-title');
-const overlayText = document.getElementById('overlay-text');
-const overlayButton = document.getElementById('overlay-button');
+const panel = document.getElementById('panel');
 
 let W = 0;
 let H = 0;
 let ppm = 40; // pikseliä per metri
 
+const save = loadSave();
+const sound = new Sound();
+sound.muted = save.muted;
+
 const game = {
-  state: 'ready', // ready | playing | crashed | over
+  state: 'menu', // menu | playing | paused | crashed | over
+  levelId: save.level,
   world: null,
   terrain: null,
+  pickups: null,
   car: null,
+  cfg: null,
   distance: 0,
-  best: Number(localStorage.getItem(BEST_KEY)) || 0,
-  newRecord: false,
+  runCoins: 0,
+  fuel: 1, // 0..1
+  low: false,
   upsideTimer: 0,
+  emptyTimer: 0,
+  stuckTimer: 0,
   crashTimer: 0,
   crashReason: '',
+  newRecord: false,
+  lowFuelWarned: false,
+  rockTipShown: false,
   camX: 0,
   camY: 0,
+  alpha: 0,
+  time: 0,
+  floaters: [],
+  toast: null,
+  anchorInRange: false,
 };
 
 // ---------- Syöte ----------
 
-const keys = { gas: false, brake: false };
-const touch = { gas: false, brake: false };
+const keys = { gas: false, brake: false, winch: false };
+const touch = { gas: false, brake: false, winch: false };
 
-const GAS_KEYS = ['ArrowRight', 'KeyD'];
-const BRAKE_KEYS = ['ArrowLeft', 'KeyA'];
+const KEYMAP = {
+  ArrowRight: 'gas',
+  KeyD: 'gas',
+  ArrowLeft: 'brake',
+  KeyA: 'brake',
+  ArrowUp: 'winch',
+  KeyW: 'winch',
+};
 
 window.addEventListener('keydown', (e) => {
-  if (GAS_KEYS.includes(e.code)) keys.gas = true;
-  else if (BRAKE_KEYS.includes(e.code)) keys.brake = true;
-  else if (['Enter', 'Space', 'KeyR'].includes(e.code)) onActionButton();
-  else return;
+  const k = KEYMAP[e.code];
+  if (k) {
+    keys[k] = true;
+    e.preventDefault();
+    return;
+  }
+  if (e.repeat) return;
+  switch (e.code) {
+    case 'ArrowDown':
+    case 'KeyS':
+      toggleLow();
+      break;
+    case 'Escape':
+    case 'KeyP':
+      togglePause();
+      break;
+    case 'KeyM':
+      toggleMute();
+      break;
+    case 'Enter':
+    case 'Space':
+      if (game.state === 'menu' || game.state === 'over') startRun();
+      else if (game.state === 'paused') togglePause();
+      break;
+    default:
+      return;
+  }
   e.preventDefault();
-  if (keys.gas && game.state === 'ready') startPlaying();
 });
 window.addEventListener('keyup', (e) => {
-  if (GAS_KEYS.includes(e.code)) keys.gas = false;
-  if (BRAKE_KEYS.includes(e.code)) keys.brake = false;
+  const k = KEYMAP[e.code];
+  if (k) keys[k] = false;
 });
 window.addEventListener('blur', () => {
-  keys.gas = keys.brake = touch.gas = touch.brake = false;
+  for (const o of [keys, touch]) o.gas = o.brake = o.winch = false;
+  if (game.state === 'playing') togglePause();
 });
 
-function bindTouchButton(id, name) {
-  const el = document.getElementById(id);
+function bindHold(id, name) {
+  const btn = document.getElementById(id);
   const down = (e) => {
     e.preventDefault();
-    el.setPointerCapture?.(e.pointerId);
+    btn.setPointerCapture?.(e.pointerId);
     touch[name] = true;
-    el.classList.add('pressed');
-    if (name === 'gas' && game.state === 'ready') startPlaying();
+    btn.classList.add('pressed');
   };
   const up = (e) => {
     e.preventDefault();
     touch[name] = false;
-    el.classList.remove('pressed');
+    btn.classList.remove('pressed');
   };
-  el.addEventListener('pointerdown', down);
-  el.addEventListener('pointerup', up);
-  el.addEventListener('pointercancel', up);
-  el.addEventListener('lostpointercapture', up);
-  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  btn.addEventListener('pointerdown', down);
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointercancel', up);
+  btn.addEventListener('lostpointercapture', up);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
-bindTouchButton('btn-gas', 'gas');
-bindTouchButton('btn-brake', 'brake');
+bindHold('btn-gas', 'gas');
+bindHold('btn-brake', 'brake');
+bindHold('btn-winch', 'winch');
+document.getElementById('btn-low').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  toggleLow();
+});
+document.getElementById('btn-pause').addEventListener('click', togglePause);
 
 if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
   document.body.classList.add('touch');
@@ -87,52 +136,69 @@ window.addEventListener('touchstart', () => document.body.classList.add('touch')
   once: true,
 });
 
-overlayButton.addEventListener('click', onActionButton);
-
-function onActionButton() {
-  if (game.state === 'ready') startPlaying();
-  else if (game.state === 'over') {
-    newGame();
-    startPlaying();
-  }
-}
-
 function currentInput() {
   return {
     gas: keys.gas || touch.gas,
     brake: keys.brake || touch.brake,
+    winch: keys.winch || touch.winch,
   };
 }
 
-// ---------- Pelin tila ----------
-
-function newGame() {
-  if (game.car) game.car.destroy();
-  const world = new planck.World({ gravity: planck.Vec2(0, -10) });
-  const seed = (Math.random() * 2 ** 31) | 0;
-  game.world = world;
-  game.terrain = new Terrain(world, LEVELS.maaseutu, seed);
-  game.terrain.update(SPAWN_X);
-  const cfg = VEHICLE_CONFIG;
-  const spawnY = game.terrain.heightAt(SPAWN_X) + cfg.wheelRadius - cfg.wheelY + 0.05;
-  game.car = new Vehicle(world, SPAWN_X, spawnY, cfg);
-  game.distance = 0;
-  game.newRecord = false;
-  game.upsideTimer = 0;
-  game.crashTimer = 0;
-  game.camX = SPAWN_X + 3;
-  game.camY = spawnY + 1.5;
-  game.state = 'ready';
-  showOverlay(
-    'Maastoajo',
-    'Kaasu: → tai D · Jarru / peruutus: ← tai A\nIlmassa kaasu ja jarru kallistavat autoa.',
-    'Aja!'
-  );
+function toggleLow() {
+  if (game.state !== 'playing') return;
+  game.low = !game.low;
+  document.getElementById('btn-low').classList.toggle('on', game.low);
+  showToast(game.low ? 'Alavaihde 4L päällä' : 'Suurivaihde 4H', 1.2);
+  sound.click();
 }
 
-function startPlaying() {
+function toggleMute() {
+  save.muted = !save.muted;
+  sound.setMuted(save.muted);
+  writeSave(save);
+  if (game.state === 'menu') showMenu();
+}
+
+// ---------- Maailma ja ajo ----------
+
+function buildWorld(levelId) {
+  game.levelId = levelId;
+  const level = LEVELS[levelId];
+  const cfg = buildVehicleConfig(save.upgrades);
+  game.cfg = cfg;
+  const seed = (Math.random() * 2 ** 31) | 0;
+  game.world = new planck.World({ gravity: planck.Vec2(0, -10) });
+  game.terrain = new Terrain(game.world, levelId, seed);
+  game.terrain.update(SPAWN_X);
+  game.pickups = new Pickups(game.terrain, seed);
+  game.pickups.ensure(SPAWN_X);
+  const spawnY = game.terrain.heightAt(SPAWN_X) + cfg.wheelRadius - cfg.wheelY + 0.05;
+  game.car = new Vehicle(game.world, SPAWN_X, spawnY, cfg, level);
+  game.distance = 0;
+  game.runCoins = 0;
+  game.fuel = 1;
+  game.low = false;
+  game.upsideTimer = 0;
+  game.emptyTimer = 0;
+  game.stuckTimer = 0;
+  game.newRecord = false;
+  game.lowFuelWarned = false;
+  game.rockTipShown = false;
+  game.floaters = [];
+  game.toast = null;
+  game.camX = SPAWN_X + 3;
+  game.camY = spawnY + 1;
+  document.getElementById('btn-low').classList.remove('on');
+  document.body.classList.toggle('has-winch', cfg.hasWinch);
+}
+
+function startRun() {
+  sound.unlock();
+  sound.setMuted(save.muted);
+  buildWorld(save.level);
   game.state = 'playing';
   hideOverlay();
+  document.body.classList.add('driving');
 }
 
 function crash(reason) {
@@ -140,45 +206,166 @@ function crash(reason) {
   game.state = 'crashed';
   game.crashReason = reason;
   game.crashTimer = 1.2; // annetaan auton pyöriä hetki ennen ilmoitusta
-  if (game.distance > game.best) {
-    game.best = game.distance;
+  if (reason === 'Katolleen!') sound.crash();
+  commitRun();
+}
+
+// Tallennetaan kolikot ja ennätys heti, ettei mitään menetetä.
+function commitRun() {
+  save.coins += game.runCoins;
+  const best = save.best[game.levelId] || 0;
+  if (game.distance > best) {
+    save.best[game.levelId] = game.distance;
     game.newRecord = true;
-    try {
-      localStorage.setItem(BEST_KEY, String(game.best));
-    } catch (e) {
-      /* yksityinen selaustila tms. */
-    }
   }
+  writeSave(save);
 }
 
-function gameOver() {
-  game.state = 'over';
-  const rec = game.newRecord ? 'Uusi ennätys!' : `Ennätys: ${game.best} m`;
-  showOverlay(game.crashReason, `Matka: ${game.distance} m\n${rec}`, 'Aja uudelleen');
-}
+// ---------- Valikot ----------
 
-function showOverlay(title, text, button) {
-  overlayTitle.textContent = title;
-  overlayText.textContent = text;
-  overlayButton.textContent = button;
+function showMenu() {
+  game.state = 'menu';
+  document.body.classList.remove('driving');
+  if (game.levelId !== save.level || !game.world) buildWorld(save.level);
+  renderGarage(panel, save, {
+    onDrive: startRun,
+    onLevel: (id) => {
+      sound.unlock();
+      sound.click();
+      save.level = id;
+      writeSave(save);
+      buildWorld(id);
+      showMenu();
+    },
+    onChange: () => {
+      sound.unlock();
+      sound.coin(5);
+      buildWorld(save.level);
+      showMenu();
+    },
+    onMute: () => {
+      sound.unlock();
+      toggleMute();
+    },
+  });
   overlay.classList.remove('hidden');
+}
+
+function showGameOver() {
+  game.state = 'over';
+  document.body.classList.remove('driving');
+  const best = save.best[game.levelId] || 0;
+  panel.innerHTML = '';
+  const box = el('div', 'result');
+  box.append(el('h1', null, game.crashReason));
+  box.append(el('p', 'big', `${game.distance} m`));
+  box.append(el('p', null, game.newRecord ? 'Uusi ennätys!' : `Ennätys: ${best} m`));
+  const c = el('p');
+  c.append('Kerätty ', coinLabel(game.runCoins), ' · Yhteensä ', coinLabel(save.coins));
+  box.append(c);
+  const actions = el('div', 'g-actions');
+  const garage = el('button', 'ghost', 'Talliin');
+  garage.onclick = showMenu;
+  const again = el('button', 'primary', 'Aja uudelleen');
+  again.onclick = startRun;
+  actions.append(garage, again);
+  box.append(actions);
+  panel.append(box);
+  overlay.classList.remove('hidden');
+}
+
+function togglePause() {
+  if (game.state === 'playing') {
+    game.state = 'paused';
+    panel.innerHTML = '';
+    const box = el('div', 'result');
+    box.append(el('h1', null, 'Tauko'));
+    const actions = el('div', 'g-actions');
+    const quit = el('button', 'ghost', 'Lopeta ajo');
+    quit.onclick = () => {
+      game.state = 'playing';
+      crash('Ajo keskeytetty');
+      game.crashTimer = 0;
+    };
+    const cont = el('button', 'primary', 'Jatka');
+    cont.onclick = togglePause;
+    actions.append(quit, cont);
+    box.append(actions);
+    panel.append(box);
+    overlay.classList.remove('hidden');
+  } else if (game.state === 'paused') {
+    game.state = 'playing';
+    hideOverlay();
+  }
 }
 
 function hideOverlay() {
   overlay.classList.add('hidden');
 }
 
+function showToast(text, dur = 2.5) {
+  game.toast = { text, t: dur };
+}
+
 // ---------- Simulaatio ----------
 
 function step() {
-  const car = game.car;
-  const input = game.state === 'playing' ? currentInput() : { gas: false, brake: false };
-  car.update(input);
-  game.world.step(DT, 8, 3);
-  game.terrain.update(car.position.x);
+  const { car, terrain, cfg } = game;
+  const playing = game.state === 'playing';
+  const inp = playing ? currentInput() : { gas: false, brake: false, winch: false };
+  const noFuel = game.fuel <= 0;
 
-  if (game.state === 'playing') {
-    game.distance = Math.max(game.distance, Math.floor(car.position.x - SPAWN_X));
+  const anchor = cfg.hasWinch ? terrain.winchAnchor(car.position.x, cfg.winchRange) : null;
+  game.anchorInRange = !!anchor;
+  const winch = playing && inp.winch && anchor && !noFuel ? anchor : null;
+
+  car.capture();
+  car.update({ gas: inp.gas, brake: inp.brake, low: game.low, winch, noFuel });
+  game.world.step(DT, 10, 4);
+  const x = car.position.x;
+  terrain.update(x);
+  game.pickups.ensure(x);
+
+  if (playing) {
+    game.distance = Math.max(game.distance, Math.floor(x - SPAWN_X));
+
+    // Polttoaine
+    let burn = 0.35;
+    if (inp.gas && !noFuel) burn += game.low ? 1.3 : 1.9;
+    if (car.winchTarget) burn += 1.0;
+    game.fuel = Math.max(0, game.fuel - (burn * DT) / cfg.fuelCapacity);
+    if (game.fuel < 0.2 && !game.lowFuelWarned) {
+      game.lowFuelWarned = true;
+      showToast('Polttoaine vähissä!');
+      sound.warn();
+    } else if (game.fuel > 0.3) game.lowFuelWarned = false;
+
+    // Keräys
+    for (const it of game.pickups.collect(car)) {
+      if (it.type === 'coin') {
+        game.runCoins += it.value;
+        game.floaters.push({ x: it.x, y: it.y, text: `+${it.value}`, t: 0, color: '#ffd84a' });
+        sound.coin(it.value);
+      } else {
+        game.fuel = 1;
+        game.floaters.push({ x: it.x, y: it.y, text: 'TANKKI TÄYNNÄ', t: 0, color: '#ff8a7a' });
+        sound.fuel();
+      }
+    }
+
+    // Vinkki ennen ensimmäistä kivikkoa
+    if (!game.rockTipShown && !game.low) {
+      const z = terrain.zonesInRange(x, x + 25)[0];
+      if (z && z.start > x) {
+        game.rockTipShown = true;
+        const tips = save.tips.rock || 0;
+        if (tips < 4) {
+          showToast('Kivikko edessä! Alavaihde 4L: S / ↓', 3);
+          save.tips.rock = tips + 1;
+          writeSave(save);
+        }
+      }
+    }
 
     // Kaatuminen: hytti osuu maahan selvästi kallistuneena, tai auto jää katolleen.
     const up = car.uprightness();
@@ -186,9 +373,22 @@ function step() {
     game.upsideTimer = up < -0.2 ? game.upsideTimer + DT : 0;
     if (game.upsideTimer > UPSIDE_DOWN_LIMIT) crash('Katolleen!');
     if (car.position.y < -500) crash('Putosit!');
+
+    // Polttoaine loppu ja auto pysähtynyt
+    if (noFuel && Math.abs(car.forwardSpeed()) < 0.5) game.emptyTimer += DT;
+    else game.emptyTimer = 0;
+    if (game.emptyTimer > 2) crash('Polttoaine loppui!');
+
+    // Jumissa: auto ei liiku pitkään aikaan (esim. pohjasta kiinni kivessä).
+    const moving = car.chassis.getLinearVelocity().length() > 0.3;
+    game.stuckTimer = moving ? 0 : game.stuckTimer + DT;
+    if (game.stuckTimer > 8 && game.stuckTimer - DT <= 8) {
+      showToast(cfg.hasWinch ? 'Jumissa? Kokeile vinssiä (↑ / W)' : 'Jumissa? Peruuta ja ota vauhtia', 3);
+    }
+    if (game.stuckTimer > 20) crash('Jumissa!');
   } else if (game.state === 'crashed') {
     game.crashTimer -= DT;
-    if (game.crashTimer <= 0) gameOver();
+    if (game.crashTimer <= 0) showGameOver();
   }
 }
 
@@ -213,12 +413,11 @@ const ANCHOR_Y = 0.58;
 
 function updateCamera(dt) {
   const car = game.car;
-  const p = car.position;
+  const c = car.lerped(0, game.alpha);
   const v = car.chassis.getLinearVelocity();
   const lookAhead = Math.max(-3, Math.min(6, v.x * 0.35));
-  const k = 1 - Math.exp(-dt * 4);
-  game.camX += (p.x + lookAhead - game.camX) * k;
-  game.camY += (p.y + 1 - game.camY) * (1 - Math.exp(-dt * 3));
+  game.camX += (c.x + lookAhead - game.camX) * (1 - Math.exp(-dt * 4));
+  game.camY += (c.y + 1 - game.camY) * (1 - Math.exp(-dt * 3));
 }
 
 function toScreen(x, y) {
@@ -237,12 +436,22 @@ function render() {
   ctx.translate(W * ANCHOR_X, H * ANCHOR_Y);
   ctx.scale(ppm, -ppm);
   ctx.translate(-camX, -camY);
+  terrain.drawTrees(ctx, xMin, xMax);
   terrain.draw(ctx, xMin, xMax, yMin);
-  car.draw(ctx);
   ctx.restore();
 
   drawMarkers(xMin, xMax);
-  drawHud();
+  game.pickups.draw(ctx, toScreen, ppm, xMin, xMax, game.time);
+
+  ctx.save();
+  ctx.translate(W * ANCHOR_X, H * ANCHOR_Y);
+  ctx.scale(ppm, -ppm);
+  ctx.translate(-camX, -camY);
+  car.draw(ctx, game.alpha);
+  ctx.restore();
+
+  drawFloaters();
+  if (game.state !== 'menu') drawHud();
 }
 
 // Matkatolpat 100 m välein ja ennätyslippu.
@@ -266,8 +475,9 @@ function drawMarkers(xMin, xMax) {
     ctx.fillText(`${d} m`, sx, sy - hgt);
   }
 
-  if (game.best > 0) {
-    const x = SPAWN_X + game.best;
+  const best = save.best[game.levelId] || 0;
+  if (best > 0) {
+    const x = SPAWN_X + best;
     if (x >= xMin - 2 && x <= xMax + 2) {
       const [sx, sy] = toScreen(x, t.heightAt(x));
       const hgt = 2.6 * ppm;
@@ -286,20 +496,139 @@ function drawMarkers(xMin, xMax) {
   }
 }
 
+function drawFloaters() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `800 ${Math.round(Math.max(14, 0.45 * ppm))}px system-ui, sans-serif`;
+  for (const f of game.floaters) {
+    const [sx, sy] = toScreen(f.x, f.y + f.t * 1.5);
+    ctx.globalAlpha = Math.max(0, 1 - f.t / 1.2);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillText(f.text, sx + 1.5, sy + 1.5);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, sx, sy);
+  }
+  ctx.globalAlpha = 1;
+}
+
 function drawHud() {
   ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
   ctx.shadowColor = 'rgba(0,0,0,0.45)';
   ctx.shadowBlur = 4;
   ctx.shadowOffsetY = 2;
+
+  // Matka ja ennätys
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
   ctx.fillStyle = '#fff';
   const big = Math.round(Math.max(24, Math.min(44, W / 18)));
   ctx.font = `800 ${big}px system-ui, sans-serif`;
-  ctx.fillText(`${game.distance} m`, W / 2, 14);
+  ctx.fillText(`${game.distance} m`, W / 2, 12);
   ctx.font = `600 ${Math.round(big * 0.45)}px system-ui, sans-serif`;
-  ctx.fillText(`Ennätys: ${Math.max(game.best, game.distance)} m`, W / 2, 18 + big);
+  const best = Math.max(save.best[game.levelId] || 0, game.distance);
+  ctx.fillText(`Ennätys: ${best} m`, W / 2, 16 + big);
+
+  // Polttoainemittari
+  const x0 = 16;
+  const y0 = 16;
+  const bw = Math.min(170, W * 0.22);
+  const bh = 16;
+  ctx.fillStyle = '#c62a1e';
+  ctx.beginPath();
+  ctx.roundRect(x0, y0 - 3, 16, 22, 3);
+  ctx.fill();
+  ctx.fillStyle = '#d9b020';
+  ctx.fillRect(x0 + 9, y0 - 6, 5, 4);
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath();
+  ctx.roundRect(x0 + 24, y0, bw, bh, 6);
+  ctx.fill();
+  const f = game.fuel;
+  const blink = f < 0.2 && Math.floor(game.time * 4) % 2 === 0;
+  ctx.fillStyle = f > 0.5 ? '#5cc43a' : f > 0.2 ? '#e8c020' : blink ? '#ff6a50' : '#c62a1e';
+  if (f > 0) {
+    ctx.beginPath();
+    ctx.roundRect(x0 + 26, y0 + 2, (bw - 4) * f, bh - 4, 4);
+    ctx.fill();
+  }
+
+  // Kolikot
+  ctx.fillStyle = '#c8981a';
+  ctx.beginPath();
+  ctx.arc(x0 + 8, y0 + 40, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffd84a';
+  ctx.beginPath();
+  ctx.arc(x0 + 8, y0 + 40, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 20px system-ui, sans-serif';
+  ctx.fillText(String(game.runCoins), x0 + 24, y0 + 41);
+
+  // Vaihde ja vinssi
+  let bx = x0;
+  const by = y0 + 62;
+  const badge = (text, color) => {
+    ctx.font = '800 14px system-ui, sans-serif';
+    const w = ctx.measureText(text).width + 14;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, w, 22, 5);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, bx + 7, by + 11);
+    bx += w + 6;
+  };
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  badge(game.low ? '4L' : '4H', game.low ? '#e07a10' : 'rgba(0,0,0,0.4)');
+  if (game.cfg.hasWinch) {
+    if (game.car.winchTarget) badge('VINSSI VETÄÄ', '#2f8f3a');
+    else if (game.anchorInRange) badge('VINSSI ↑', '#2f8f3a');
+    else badge('VINSSI', 'rgba(0,0,0,0.4)');
+  }
+
+  // Ilmoitus
+  if (game.toast) {
+    ctx.globalAlpha = Math.min(1, game.toast.t * 2);
+    ctx.textAlign = 'center';
+    ctx.font = `800 ${Math.round(big * 0.6)}px system-ui, sans-serif`;
+    const tw = ctx.measureText(game.toast.text).width + 30;
+    const ty = H * 0.24;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - tw / 2, ty - big * 0.5, tw, big, 10);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(game.toast.text, W / 2, ty);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
+}
+
+function updateEffects(dt) {
+  game.time += dt;
+  for (const f of game.floaters) f.t += dt;
+  game.floaters = game.floaters.filter((f) => f.t < 1.2);
+  if (game.toast) {
+    game.toast.t -= dt;
+    if (game.toast.t <= 0) game.toast = null;
+  }
+
+  const car = game.car;
+  const active = game.state === 'playing' || game.state === 'crashed';
+  const inp = game.state === 'playing' ? currentInput() : { gas: false, brake: false };
+  const top = game.low ? game.cfg.lowSpeed : game.cfg.maxSpeed;
+  const rpm = Math.min(1, car.wheelSpeed() / top);
+  const throttle = game.fuel > 0 && (inp.gas || inp.brake) ? 1 : 0;
+  sound.engine(rpm, throttle, active && game.fuel > 0, game.low);
+  sound.winch(!!car.winchTarget && game.state === 'playing');
 }
 
 // ---------- Silmukka ----------
@@ -310,15 +639,19 @@ let acc = 0;
 function frame(t) {
   const dt = Math.min(0.1, (t - last) / 1000 || 0);
   last = t;
-  acc += dt;
-  let steps = 0;
-  while (acc >= DT && steps < 6) {
-    step();
-    acc -= DT;
-    steps++;
+  if (game.state !== 'paused') {
+    acc += dt;
+    let steps = 0;
+    while (acc >= DT && steps < 6) {
+      step();
+      acc -= DT;
+      steps++;
+    }
+    if (steps === 6) acc = 0;
+    game.alpha = acc / DT;
+    updateEffects(dt);
+    updateCamera(dt);
   }
-  if (steps === 6) acc = 0;
-  updateCamera(dt);
   render();
   requestAnimationFrame(frame);
 }
@@ -326,15 +659,13 @@ function frame(t) {
 function boot() {
   resize();
   if (typeof planck === 'undefined') {
-    showOverlay(
-      'Fysiikkakirjasto puuttuu',
-      'Planck.js ei latautunut. Tarkista nettiyhteys ja lataa sivu uudelleen.',
-      'Lataa uudelleen'
-    );
-    overlayButton.onclick = () => location.reload();
+    panel.innerHTML =
+      '<div class="result"><h1>Fysiikkakirjasto puuttuu</h1>' +
+      '<p>Planck.js ei latautunut. Tarkista nettiyhteys ja lataa sivu uudelleen.</p></div>';
+    overlay.classList.remove('hidden');
     return;
   }
-  newGame();
+  showMenu();
   requestAnimationFrame((t) => {
     last = t;
     requestAnimationFrame(frame);
