@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Maastoajo</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #6fb7e8;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    canvas { display: block; }
+
+    #overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(20, 25, 30, 0.35);
+      z-index: 1;
+    }
+    #overlay.hidden { display: none; }
+    .panel {
+      background: rgba(250, 246, 235, 0.96);
+      border-radius: 14px;
+      padding: 22px 28px;
+      text-align: center;
+      max-width: min(420px, 86vw);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+    }
+    #overlay-title { margin: 0 0 10px; font-size: 30px; color: #7a2620; }
+    #overlay-text { margin: 0 0 18px; white-space: pre-line; color: #333; line-height: 1.45; }
+    #overlay-button {
+      font: inherit;
+      font-size: 20px;
+      font-weight: 700;
+      padding: 10px 28px;
+      border: 0;
+      border-radius: 10px;
+      background: #a8382c;
+      color: #fff;
+      cursor: pointer;
+    }
+    #overlay-button:hover { background: #8f2f25; }
+
+    .touch-btn {
+      z-index: 2;
+      position: fixed;
+      bottom: calc(18px + env(safe-area-inset-bottom));
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      border: 4px solid rgba(255, 255, 255, 0.85);
+      background: rgba(0, 0, 0, 0.28);
+      color: #fff;
+      font-size: 17px;
+      font-weight: 800;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    .touch-btn.pressed { background: rgba(255, 255, 255, 0.35); }
+    #btn-brake { left: calc(18px + env(safe-area-inset-left)); }
+    #btn-gas { right: calc(18px + env(safe-area-inset-right)); }
+    body.touch .touch-btn { display: flex; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="btn-brake" class="touch-btn">JARRU</div>
+  <div id="btn-gas" class="touch-btn">KAASU</div>
+
+  <div id="overlay" class="hidden">
+    <div class="panel">
+      <h1 id="overlay-title"></h1>
+      <p id="overlay-text"></p>
+      <button id="overlay-button"></button>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/planck@1.4.2/dist/planck.min.js"></script>
+  <script src="terrain.js"></script>
+  <script src="vehicle.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
