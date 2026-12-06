@@ -60,6 +60,8 @@ function defaultSave() {
     muted: false,
     engineSound: 'diesel',
     vol: { engine: 1, fx: 1 },
+    records: { air: 0, wheelie: 0 },
+    missionsDone: [],
     tips: {},
   };
 }
@@ -75,6 +77,8 @@ function loadSave() {
       s.best = { ...raw.best };
       s.tips = { ...raw.tips };
       s.vol = { ...defaultSave().vol, ...raw.vol };
+      s.records = { ...defaultSave().records, ...raw.records };
+      s.missionsDone = Array.isArray(raw.missionsDone) ? raw.missionsDone : [];
     }
     // Vanha versio tallensi vain ennätyksen.
     const old = Number(localStorage.getItem('maastoajo.best'));
@@ -142,6 +146,14 @@ function renderGarage(root, save, handlers) {
   }
   wrap.append(es);
   wrap.append(volumeSliders(save, handlers.onVolume));
+
+  // Tehtävät ja ennätykset
+  wrap.append(el('h2', null, 'Tehtävät'));
+  wrap.append(renderMissions(save, null));
+  const rec = save.records || {};
+  if (rec.air || rec.wheelie) {
+    wrap.append(el('p', 'records', `Pisin ilmalento ${(rec.air || 0).toFixed(1)} m · Pisin keulinta ${(rec.wheelie || 0).toFixed(1)} m`));
+  }
 
   // Kentät
   wrap.append(el('h2', null, 'Kenttä'));

@@ -189,6 +189,10 @@ class Vehicle {
     this.winchTarget = null;
     this.wheelContacts = 0;
     this.cabinContacts = 0;
+    this.chassisContacts = 0;
+    this.wheelTouch = [0, 0]; // [taka, etu]
+    this.braking = false;
+    this.reversing = false;
     this.onBegin = (c) => this.countContact(c, +1);
     this.onEnd = (c) => this.countContact(c, -1);
     world.on('begin-contact', this.onBegin);
@@ -201,8 +205,13 @@ class Vehicle {
     let part = null;
     if (a.getUserData() === 'ground') part = b.getUserData();
     else if (b.getUserData() === 'ground') part = a.getUserData();
-    if (part === 'wheel') this.wheelContacts += delta;
-    else if (part === 'cabin') this.cabinContacts += delta;
+    if (part === 'wheel') {
+      this.wheelContacts += delta;
+      const body = (a.getUserData() === 'wheel' ? a : b).getBody();
+      const i = this.wheels.indexOf(body);
+      if (i >= 0) this.wheelTouch[i] += delta;
+    } else if (part === 'cabin') this.cabinContacts += delta;
+    else if (part === 'chassis') this.chassisContacts += delta;
   }
 
   destroy() {
@@ -221,6 +230,11 @@ class Vehicle {
 
   get airborne() {
     return this.wheelContacts <= 0;
+  }
+
+  // Keulinta: vain takapyörä maassa, kori ei osu maahan.
+  get wheelie() {
+    return this.wheelTouch[0] > 0 && this.wheelTouch[1] <= 0 && this.chassisContacts <= 0 && this.cabinContacts <= 0;
   }
 
   forwardSpeed() {
@@ -325,6 +339,8 @@ class Vehicle {
       j.setMotorSpeed(speed);
       j.setMaxMotorTorque(torque);
     }
+    this.braking = !!input.brake && speed === 0;
+    this.reversing = !!input.brake && speed > 0;
 
     // Pystyyn nousun esto: jos keula nousee maassa liian jyrkästi (auto seisoisi
     // takapuskurinsa varassa), vääntöä leikataan ja keulaa painetaan alas.
@@ -673,7 +689,24 @@ class Vehicle {
     ctx.beginPath();
     ctx.arc(-1.82, 0.06, 0.055, 0, Math.PI * 2);
     ctx.fill();
-    box(B.rear - 0.02, -0.14, B.rear + 0.04, 0.08, '#d0201a');
+    box(B.rear - 0.02, -0.14, B.rear + 0.04, 0.08, this.braking ? '#ff3a2a' : '#a8160f');
+    if (this.braking) {
+      // Jarruvalon hehku
+      const g = ctx.createRadialGradient(B.rear - 0.02, -0.03, 0, B.rear - 0.02, -0.03, 0.35);
+      g.addColorStop(0, 'rgba(255,60,40,0.55)');
+      g.addColorStop(1, 'rgba(255,60,40,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(B.rear - 0.4, -0.38, 0.5, 0.7);
+    }
+    // Peruutusvalo
+    box(B.rear - 0.02, -0.2, B.rear + 0.04, -0.15, this.reversing ? '#fffbe0' : '#d8d2c0');
+    if (this.reversing) {
+      const g = ctx.createRadialGradient(B.rear - 0.02, -0.17, 0, B.rear - 0.02, -0.17, 0.3);
+      g.addColorStop(0, 'rgba(255,255,230,0.6)');
+      g.addColorStop(1, 'rgba(255,255,230,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(B.rear - 0.35, -0.47, 0.45, 0.6);
+    }
 
     // --- Vararengas takaovessa (sivulta näkyy kulutuspinta) ---
     {
