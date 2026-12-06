@@ -10,7 +10,7 @@ const UPGRADES = [
     name: 'Moottori',
     max: 5,
     prices: [400, 900, 1800, 3200, 5500],
-    info: (l) => (l ? `Teho +${l * 20} %` : 'Vakio 3B-diesel'),
+    info: (l) => (l ? `Teho +${l * 20} %` : 'Vakiomoottori'),
   },
   {
     id: 'suspension',
@@ -82,6 +82,8 @@ function defaultSave() {
     best: {},
     level: 'maaseutu',
     color: 'red',
+    car: 'bj40',
+    cars: { bj40: true },
     muted: false,
     engineSound: 'diesel',
     vol: { engine: 1, fx: 1 },
@@ -108,6 +110,7 @@ function loadSave() {
       s.stats = { ...defaultSave().stats, ...raw.stats };
       s.missionsDone = Array.isArray(raw.missionsDone) ? raw.missionsDone : [];
       s.daily = { ...defaultSave().daily, ...raw.daily };
+      s.cars = { ...raw.cars, bj40: true };
     }
     // Vanha versio tallensi vain ennätyksen.
     const old = Number(localStorage.getItem('maastoajo.best'));
@@ -116,6 +119,7 @@ function loadSave() {
     /* rikkinäinen tallennus -> oletukset */
   }
   if (!LEVELS[s.level] || !s.unlocked[s.level]) s.level = 'maaseutu';
+  if (!CAR_MODELS[s.car] || !s.cars[s.car]) s.car = 'bj40';
   return s;
 }
 
@@ -168,13 +172,60 @@ function renderGarage(root, save, handlers) {
   // Moottorin ääni
   const es = el('div', 'engine-sound');
   es.append(el('small', null, 'Moottorin ääni'));
+  const forcedElectric = currentModel().electric;
   for (const [id, label] of [['diesel', '🛢 Diesel'], ['electric', '⚡ Sähkö']]) {
-    const b = el('button', 'seg' + ((save.engineSound || 'diesel') === id ? ' on' : ''), label);
+    const on = forcedElectric ? id === 'electric' : (save.engineSound || 'diesel') === id;
+    const b = el('button', 'seg' + (on ? ' on' : ''), label);
+    b.disabled = forcedElectric;
     b.onclick = () => handlers.onEngineSound(id);
     es.append(b);
   }
+  if (forcedElectric) es.append(el('small', null, ' (aina sähkö)'));
   wrap.append(es);
   wrap.append(volumeSliders(save, handlers.onVolume));
+
+  // Automallit
+  wrap.append(el('h2', null, 'Autot'));
+  const cars = el('div', 'cars');
+  const thumbs = [];
+  for (const id of CAR_ORDER) {
+    const M = CAR_MODELS[id];
+    const owned = !!save.cars[id];
+    const card = el('div', 'car-card' + (save.car === id ? ' selected' : '') + (owned ? '' : ' locked'));
+    const cv = el('canvas');
+    cv.width = 360;
+    cv.height = 170;
+    thumbs.push([cv, id]);
+    card.append(cv, el('b', null, M.name), el('small', null, M.desc));
+    const st = el('div', 'car-stats');
+    ['Teho', 'Nopeus', 'Vakaus'].forEach((label, i) => {
+      const row = el('span');
+      row.append(el('em', null, label));
+      const bar = el('i');
+      for (let k = 0; k < 5; k++) bar.append(el('u', k < M.stats[i] ? 'on' : ''));
+      row.append(bar);
+      st.append(row);
+    });
+    card.append(st);
+    const btn = el('button');
+    if (owned) {
+      btn.textContent = save.car === id ? 'Valittu' : 'Valitse';
+      btn.disabled = save.car === id;
+      btn.onclick = () => handlers.onCar(id);
+    } else {
+      btn.append('Osta ', coinLabel(M.price));
+      btn.disabled = save.coins < M.price;
+      btn.onclick = () => {
+        save.coins -= M.price;
+        save.cars[id] = true;
+        writeSave(save);
+        handlers.onCar(id);
+      };
+    }
+    card.append(btn);
+    cars.append(card);
+  }
+  wrap.append(cars);
 
   // Tehtävät ja ennätykset
   wrap.append(el('h2', null, 'Tehtävät'));
@@ -244,7 +295,8 @@ function renderGarage(root, save, handlers) {
   wrap.append(levels);
 
   // Päivitykset
-  wrap.append(el('h2', null, 'Talli: BJ40'));
+  wrap.append(el('h2', null, `Päivitykset: ${currentModel().name}`));
+  wrap.append(el('p', 'help', 'Päivitykset ja lisävarusteet ovat yhteiset kaikille autoille.'));
   const ups = el('div', 'upgrades');
   for (const u of [...UPGRADES, null, ...ACCESSORIES]) {
     if (!u) {
@@ -296,6 +348,7 @@ function renderGarage(root, save, handlers) {
   );
   wrap.append(actions);
   root.append(wrap);
+  for (const [cv, id] of thumbs) drawCarThumb(cv, id, save.upgrades, save.color);
 }
 
 // Äänenvoimakkuuden liukusäätimet: moottori ja tehosteet erikseen.

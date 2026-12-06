@@ -144,7 +144,9 @@ function drawFuelCan(ctx, sx, sy, ppm) {
 
 // Onko valittuna sähkömoottori (vaikuttaa vain ulkoasuun ja ääniin).
 function isElectric() {
-  return typeof save !== 'undefined' && save.engineSound === 'electric';
+  if (typeof save === 'undefined') return false;
+  const M = typeof CAR_MODELS !== 'undefined' && CAR_MODELS[save.car];
+  return (M && M.electric) || save.engineSound === 'electric';
 }
 
 // Paristopaketti: kaksi isoa paristoa vierekkäin, salamamerkki.

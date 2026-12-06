@@ -52,26 +52,40 @@ const BODY_COLORS = {
   yellow: { name: 'Mustard', c: ['#c99a2e', '#dcb24a', '#a07a20'] },
 };
 
-// Päivitystasot -> ajoarvot.
-function buildVehicleConfig(up, colorId = 'red') {
-  const col = (BODY_COLORS[colorId] || BODY_COLORS.red).c;
+// Päivitystasot ja automalli -> ajoarvot.
+function buildVehicleConfig(up, colorId = 'red', modelId = 'bj40') {
+  const M = CAR_MODELS[modelId] || CAR_MODELS.bj40;
+  const col = M.fixedColors || (BODY_COLORS[colorId] || BODY_COLORS.red).c;
   const tire = TIRE_SIZES[up.tires] || TIRE_SIZES[0];
+  const ts = M.tireScale || 1;
+  const r = M.tireR ? M.tireR(up.tires || 0) : tire.r * ts;
+  const r0 = M.tireR ? M.tireR(0) : TIRE_SIZES[0].r * ts;
+  const fitR = M.fitR || TIRE_FIT_R * ts;
+  const lift = LIFT_KITS[up.lift || 0] || 0;
+  const rideHeight = lift + Math.max(0, r - fitR);
   return {
     ...VEHICLE_BASE,
-    wheelRadius: tire.r,
+    model: M,
+    electric: !!M.electric,
+    rearWheelX: M.rearWheelX,
+    frontWheelX: M.frontWheelX,
+    hook: M.hook,
+    wheelRadius: r,
+    baseWheelRadius: r0,
     tireInch: tire.inch,
     tireFriction: 0.92 + 0.065 * up.tires,
-    lift: LIFT_KITS[up.lift || 0] || 0,
-    rideHeight: (LIFT_KITS[up.lift || 0] || 0) + Math.max(0, tire.r - TIRE_FIT_R),
-    wheelY:
-      VEHICLE_BASE.wheelY - (LIFT_KITS[up.lift || 0] || 0) - Math.max(0, tire.r - TIRE_FIT_R),
+    lift,
+    rideHeight,
+    ballastHeight: rideHeight + (M.ballastH || 0),
+    wheelY: M.wheelY - rideHeight,
     // Isommissa renkaissa myös lyhyemmät välitykset -> pito säilyy.
-    motorTorque: (50 + 10 * up.engine) * Math.max(1, tire.r / 0.42),
-    maxSpeed: 15 + 1.3 * up.engine,
-    suspensionHz: 3.6 + 0.18 * up.suspension,
-    suspensionDamping: 0.5 + 0.07 * up.suspension,
+    motorTorque: (50 + 10 * up.engine) * Math.max(1, r / (r0 * 1.063)) * (M.power || 1),
+    maxSpeed: (15 + 1.3 * up.engine) * (M.speed || 1),
+    suspensionHz: (3.6 + 0.18 * up.suspension) * (M.susp || 1),
+    suspensionDamping: 0.5 + 0.07 * up.suspension + (M.damp || 0),
+    airControl: VEHICLE_BASE.airControl * (M.air || 1),
     // Kattotelineen kanisterit / lisäakku: +15 % kapasiteettia
-    fuelCapacity: 100 + 30 * up.tank + (up.rack ? 15 : 0),
+    fuelCapacity: (100 + 30 * up.tank + (up.rack ? 15 : 0)) * (M.fuel || 1),
     hasWinch: up.winch > 0,
     snorkel: !!up.snorkel,
     rack: !!up.rack,
@@ -112,28 +126,19 @@ class Vehicle {
       type: 'dynamic',
       position: planck.Vec2(x, y),
       linearDamping: level.drag || 0,
+      angularDamping: cfg.model.angDamp || 0,
     });
     const part = (pts, density, friction, userData) =>
       this.chassis.createFixture(new planck.Polygon(pts.map(V2)), { density, friction, userData });
-    // Alakori (painava -> matala painopiste). Alanurkat viistetty, jotta kori
-    // liukuu kiven reunan yli eikä jää siihen roikkumaan (lähtö- ja jättökulma).
-    // Metalli kiveä vasten liukuu: pieni kitka.
-    part([[-2.02, -0.1], [-1.78, -0.3], [1.62, -0.3], [1.76, -0.14], [1.76, 0.3], [-2.02, 0.3]], 1.8, 0.2, 'chassis');
-    // Raskas tikasrunko alhaalla -> matalampi painopiste (päät viistetty)
-    part([[-1.6, -0.33], [-1.35, -0.4], [1.35, -0.4], [1.6, -0.33], [1.6, -0.3], [-1.6, -0.3]], 7, 0.2, 'chassis');
-    // Hardtop (osuminen maahan kallistuneena = kaatuminen)
-    part([[-2.02, 0.3], [0.72, 0.3], [0.66, 1.08], [-1.9, 1.11]], 0.4, 0.4, 'cabin');
-    // Puskurit (alakulmat viistetty, liukkaat)
-    part([[1.6, -0.36], [1.68, -0.42], [1.86, -0.34], [1.86, -0.24], [1.6, -0.24]], 1, 0.15, 'chassis');
-    part([[-2.1, -0.26], [-2.03, -0.35], [-1.94, -0.36], [-1.94, -0.2], [-2.1, -0.2]], 0.5, 0.1, 'chassis');
-    // Takaoven vararengas: pyöristetty ja liukas, jottei auto jää seisomaan takapäänsä varaan.
-    part([[-2.02, -0.24], [-2.12, -0.26], [-2.22, -0.14], [-2.24, 0.12], [-2.18, 0.36], [-2.02, 0.4]], 0.3, 0.1, 'chassis');
+    // Mallin kappaleet (models.js): alakori ja raskas runko alhaalla -> matala
+    // painopiste, viistetyt alanurkat liukuvat kivien yli, 'cabin' = katto.
+    for (const [pts, density, friction, ud] of cfg.model.fixtures) part(pts, density, friction, ud);
 
     // Akselit ja tasauspyörästöt pysyvät pyörien korkeudella, vaikka koria
     // nostetaan. Mallinnetaan ne anturi-kappaleina (eivät törmää, mutta painavat),
     // jolloin korotettu auto ei muutu liian kaatumisherkäksi.
     const baseMass = this.chassis.getMass();
-    const rh = cfg.rideHeight || 0;
+    const rh = cfg.ballastHeight || 0;
     if (rh > 0) {
       const ballast = baseMass * 1.6 * rh;
       const ay = cfg.wheelY + 0.1;
@@ -144,8 +149,10 @@ class Vehicle {
         );
       }
     }
-    // Lisäpaino ei saa heikentää kiihtyvyyttä.
-    this.torqueScale = this.chassis.getMass() / baseMass;
+    // Lisäpaino ei saa heikentää kiihtyvyyttä. Eri mallien teho skaalataan
+    // massan ja renkaan koon mukaan, jotta kiihtyvyys pysyy samaa luokkaa.
+    this.torqueScale =
+      (this.chassis.getMass() / baseMass) * (baseMass / BJ40_MASS) * (cfg.baseWheelRadius / TIRE_SIZES[0].r);
 
     // Jousen painuma auton painon alla. Pyörät asennetaan sen verran alemmas
     // (ja kori ylemmäs), että levossa kori on oikealla korkeudella.
@@ -314,7 +321,7 @@ class Vehicle {
     const r = cfg.wheelRadius;
     this.bumpStops();
     const low = input.low;
-    const torqueMul = low ? cfg.lowTorqueMul : 1;
+    const torqueMul = low ? cfg.model.lowTorqueMul || cfg.lowTorqueMul : 1;
     let speed = 0;
     let torque = cfg.rollResistTorque;
     const gas = input.gas && !input.noFuel;
@@ -352,19 +359,29 @@ class Vehicle {
     let pitch = this.chassis.getAngle() % (Math.PI * 2);
     if (pitch > Math.PI) pitch -= Math.PI * 2;
     if (pitch < -Math.PI) pitch += Math.PI * 2;
-    if (!this.airborne && pitch > 0.95 && pitch < 2.2) {
-      const k = Math.min(1, (pitch - 0.95) / 0.35);
-      if (gas && pitch > 1.1) {
-        const cut = 1 - 0.8 * Math.min(1, (pitch - 1.1) / 0.3);
+    const p0 = cfg.model.wheelieStart || 0.95;
+    // Ennakoiva: nopeasti nouseva keula huomioidaan etukäteen, ja esto toimii
+    // myös hetken, kun takapyörä pomppaa irti maasta.
+    const wAng = this.chassis.getAngularVelocity();
+    const pp = pitch + Math.max(0, wAng) * 0.3;
+    const nearGround = !this.airborne || (this.airT || 0) < 0.35;
+    if (nearGround && pp > p0 && pitch < 2.2) {
+      const k = Math.min(1, (pp - p0) / 0.35);
+      if (gas && pp > p0 + 0.15) {
+        const cut = 1 - 0.8 * Math.min(1, (pp - p0 - 0.15) / 0.3);
         for (const j of this.joints) j.setMaxMotorTorque(torque * cut);
       }
-      if (this.chassis.getAngularVelocity() > -1.5) {
-        this.chassis.applyTorque(-this.chassis.getInertia() * 4 * k, true);
+      if (wAng > -1.5) {
+        // Moottorin reaktiovääntö kumotaan (muuten auto nousee täydellä kaasulla pystyyn).
+        const cancel = gas ? torque * 2 * k * (cfg.model.reactionCancel ?? 1) : 0;
+        this.chassis.applyTorque(-(this.chassis.getInertia() * (cfg.model.wheelieGain || 4) * k + cancel), true);
       }
     }
 
     // Ilmassa kaasu kallistaa keulaa ylös, jarru alas.
-    if (this.airborne && (input.gas || input.brake)) {
+    // Vasta oikeassa ilmalennossa (ei pikkupompuissa lähdössä tai kivikossa).
+    this.airT = this.airborne ? (this.airT || 0) + 1 / 60 : 0;
+    if (this.airT > 0.08 && (input.gas || input.brake)) {
       const dir = input.gas ? 1 : -1;
       const w = this.chassis.getAngularVelocity();
       if (dir * w < cfg.maxAirSpin) {
@@ -375,7 +392,7 @@ class Vehicle {
     // Vinssi vetää puskurista kohti puuta.
     this.winchTarget = null;
     if (input.winch && cfg.hasWinch) {
-      const hook = this.chassis.getWorldPoint(planck.Vec2(1.88, -0.33));
+      const hook = this.chassis.getWorldPoint(V2(cfg.hook));
       const dx = input.winch.x - hook.x;
       const dy = input.winch.y - hook.y;
       const dist = Math.hypot(dx, dy);
@@ -399,8 +416,13 @@ class Vehicle {
   // Piirtojärjestys kuten oikeassa autossa: pyöränkotelot ja alusta -> renkaat ->
   // korin paneelit (lokasuoja peittää renkaan yläosan) -> vinssivaijeri.
   draw(ctx, alpha) {
-    const c = this.lerped(0, alpha);
-    const wheels = [this.lerped(1, alpha), this.lerped(2, alpha)];
+    this.drawAt(ctx, this.lerped(0, alpha), [this.lerped(1, alpha), this.lerped(2, alpha)]);
+  }
+
+  // c = korin paikka ja kulma, wheels = pyörien paikat (maailmakoordinaatit).
+  drawAt(ctx, c, wheels) {
+    const M = this.cfg.model;
+    const custom = !!M.draw;
     const cos = Math.cos(c.a);
     const sin = Math.sin(c.a);
     const local = wheels.map((w) => {
@@ -412,7 +434,8 @@ class Vehicle {
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(c.a);
-    this.drawUnderbody(ctx, local);
+    if (custom) (M.drawUnder || drawUnderGeneric)(ctx, this, local);
+    else this.drawUnderbody(ctx, local);
     ctx.restore();
 
     wheels.forEach((w) => this.drawWheel(ctx, w));
@@ -420,12 +443,17 @@ class Vehicle {
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(c.a);
-    this.drawBody(ctx);
+    if (custom) {
+      M.draw(ctx, this);
+      this.drawDirt(ctx);
+      drawAccessoriesGeneric(ctx, this);
+    } else this.drawBody(ctx);
     ctx.restore();
 
     if (this.winchTarget) {
-      const hx = c.x + 1.88 * cos + 0.33 * sin;
-      const hy = c.y + 1.88 * sin - 0.33 * cos;
+      const [kx, ky] = this.cfg.hook;
+      const hx = c.x + kx * cos - ky * sin;
+      const hy = c.y + kx * sin + ky * cos;
       ctx.strokeStyle = '#222';
       ctx.lineWidth = 0.04;
       ctx.beginPath();
@@ -438,6 +466,7 @@ class Vehicle {
   // Pyöränaukot: [keskipiste x, y, säde]
   archGeometry() {
     const c = this.cfg;
+    if (c.model.arches) return c.model.arches;
     return [
       [c.rearWheelX, -0.45, 0.47],
       [c.frontWheelX, -0.45, 0.48],
@@ -836,7 +865,8 @@ class Vehicle {
   drawDirt(ctx) {
     const d = this.dirt || 0;
     if (d < 0.02) return;
-    const B = BJ40;
+    const [x0, x1, y0, y1] = this.cfg.model.dirt || [BJ40.rear, BJ40.nose, BJ40.sill, BJ40.fender];
+    const B = { rear: x0, nose: x1, sill: y0, fender: y1 };
     if (!this.dirtBlobs) {
       let s = 12345;
       const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -850,10 +880,7 @@ class Vehicle {
     // Leikkaus: kori sivulta, pyöränaukot pois
     ctx.beginPath();
     ctx.rect(B.rear, B.sill, B.nose - B.rear, B.fender - B.sill);
-    for (const [cx, cy, rr] of this.archGeometry()) {
-      ctx.moveTo(cx + rr + 0.02, cy);
-      ctx.arc(cx, cy, rr + 0.02, 0, Math.PI * 2, true);
-    }
+    for (const a of this.archGeometry()) mArchPath(ctx, a, 0.02);
     ctx.clip('evenodd');
     const col = this.dirtColor || '#4a3a22';
     const g = ctx.createLinearGradient(0, B.sill, 0, B.sill + 0.35);
@@ -973,16 +1000,31 @@ class Vehicle {
     ctx.strokeStyle = '#333';
     ctx.lineWidth = 0.02;
     ctx.beginPath();
-    ctx.arc(0, 0, Math.max(r * 0.78, Math.min(r, 0.43) * 0.78), 0, Math.PI * 2);
+    ctx.arc(0, 0, Math.max(r * 0.78, Math.min(r, this.cfg.model.rimMax || 0.43) * 0.78), 0, Math.PI * 2);
     ctx.stroke();
 
     // Valkoinen teräsvanne ja iso kromikuppi (vanne ei kasva renkaan mukana)
-    const rr = Math.min(r, 0.43);
-    ctx.fillStyle = '#eceae3';
+    const rim = this.cfg.model.rim || { c: '#eceae3', ring: '#bdb9ad' };
+    const rr = Math.min(r, this.cfg.model.rimMax || 0.43);
+    ctx.fillStyle = rim.c;
     ctx.beginPath();
     ctx.arc(0, 0, rr * 0.58, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#bdb9ad';
+    if (rim.aero) {
+      // Umpinainen aerokuppi: kulmikas kuvio
+      ctx.strokeStyle = '#55595e';
+      ctx.lineWidth = 0.025;
+      for (let i = 0; i < 6; i++) {
+        const t = (i / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(t) * rr * 0.15, Math.sin(t) * rr * 0.15);
+        ctx.lineTo(Math.cos(t + 0.4) * rr * 0.55, Math.sin(t + 0.4) * rr * 0.55);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+    ctx.strokeStyle = rim.ring;
     ctx.lineWidth = 0.02;
     ctx.beginPath();
     ctx.arc(0, 0, rr * 0.5, 0, Math.PI * 2);

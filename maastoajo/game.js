@@ -20,7 +20,7 @@ let ppm = 40; // nykyinen (zoomattu)
 const save = loadSave();
 const sound = new Sound();
 sound.muted = save.muted;
-sound.setMode(save.engineSound);
+sound.setMode(isElectric() ? 'electric' : 'diesel');
 sound.setVolumes(save.vol.engine, save.vol.fx);
 
 const game = {
@@ -211,7 +211,7 @@ function onVolumeChange(id) {
 function setEngineSound(id) {
   sound.unlock();
   save.engineSound = id;
-  sound.setMode(id);
+  sound.setMode(isElectric() ? 'electric' : 'diesel');
   writeSave(save);
 }
 
@@ -232,7 +232,7 @@ function toggleMute() {
 function buildWorld(levelId, fixedSeed) {
   game.levelId = levelId;
   const level = LEVELS[levelId];
-  const cfg = buildVehicleConfig(save.upgrades, save.color);
+  const cfg = buildVehicleConfig(save.upgrades, save.color, save.car);
   game.cfg = cfg;
   const seed = fixedSeed !== undefined ? fixedSeed : (Math.random() * 2 ** 31) | 0;
   game.world = new planck.World({ gravity: planck.Vec2(0, -10) });
@@ -442,6 +442,15 @@ function showMenu() {
       sound.start();
       showMenu();
     },
+    onCar: (id) => {
+      sound.unlock();
+      sound.click();
+      save.car = id;
+      writeSave(save);
+      sound.setMode(isElectric() ? 'electric' : 'diesel');
+      buildWorld(save.level);
+      showMenu();
+    },
     onColor: (id) => {
       save.color = id;
       writeSave(save);
@@ -550,7 +559,8 @@ function togglePause() {
     };
     const mute = el('button', 'ghost', save.muted ? '🔇 Äänet pois' : '🔊 Äänet päällä');
     mute.onclick = toggleMute;
-    const es = el('button', 'ghost', save.engineSound === 'electric' ? '⚡ Sähkömoottori' : '🛢 Dieselmoottori');
+    const es = el('button', 'ghost', isElectric() ? '⚡ Sähkömoottori' : '🛢 Dieselmoottori');
+    es.disabled = currentModel().electric;
     es.title = 'Moottorin ääni';
     es.onclick = () => {
       setEngineSound(save.engineSound === 'electric' ? 'diesel' : 'electric');
@@ -888,10 +898,11 @@ function drawTracks(xMin, xMax) {
 function emitDust(car, inp) {
   const t = game.terrain;
   // Dieselin pakokaasu: kaasua painettaessa mustia savupöllähdyksiä
-  if (save.engineSound !== 'electric' && game.fuel > 0 && game.particles.length < 200) {
+  const ex = car.cfg.model.exhaust;
+  if (ex && !isElectric() && game.fuel > 0 && game.particles.length < 200) {
     const rate = inp.gas ? 0.45 : 0.06;
     if (Math.random() < rate) {
-      const p = car.chassis.getWorldPoint(planck.Vec2(-1.9, -0.36));
+      const p = car.chassis.getWorldPoint(planck.Vec2(ex[0], ex[1]));
       const back = car.chassis.getWorldVector(planck.Vec2(-1, 0));
       const v = car.chassis.getLinearVelocity();
       game.particles.push({
@@ -1002,9 +1013,11 @@ function drawPreview() {
   const g = pc.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, cw, ch);
-  const s = Math.min(cw / 4.6, ch / (2.6 + game.car.cfg.rideHeight * 1.2));
   const car = game.car;
+  const M = car.cfg.model;
+  const s = Math.min(cw / (M.length + 0.4), ch / (modelTop(M) - car.cfg.wheelY + car.cfg.wheelRadius + 0.3));
   const c = car.lerped(0, game.alpha);
+  const groundY = Math.min(car.lerped(1, game.alpha).y, car.lerped(2, game.alpha).y) - car.cfg.wheelRadius;
   g.fillStyle = 'rgba(0,0,0,0.15)';
   g.beginPath();
   g.ellipse(cw / 2, ch - 10, s * 2.3, 5, 0, 0, Math.PI * 2);
@@ -1013,7 +1026,7 @@ function drawPreview() {
   g.translate(cw / 2, ch - 10);
   g.scale(s, -s);
   // Kori aina vaakatasossa ja maanpinnan päällä.
-  g.translate(-c.x, -(c.y - 0.845 - car.cfg.rideHeight - (car.cfg.wheelRadius - TIRE_SIZES[0].r)));
+  g.translate(-c.x - (car.cfg.rearWheelX + car.cfg.frontWheelX) / 2, -groundY);
   car.draw(g, game.alpha);
   g.restore();
 }
@@ -1107,8 +1120,9 @@ function drawTimeOfDay(car) {
     ctx.fill();
   };
   const k = night / 0.58;
-  beam(BJ40.nose + 0.05, 0.085, 10, 0.16, 0.45 * k);
-  if (car.cfg.lightbar) beam(0.55, BJ40.roof + (car.cfg.rack ? 0.28 : 0.1), 16, 0.28, 0.4 * k);
+  const M = car.cfg.model;
+  beam(M.headlight[0], M.headlight[1], 10, 0.16, 0.45 * k);
+  if (car.cfg.lightbar && (M.acc ? M.acc.roof : true)) beam(M.lightbarBeam[0], M.lightbarBeam[1] + (car.cfg.rack ? 0.18 : 0), 16, 0.28, 0.4 * k);
   ctx.restore();
 }
 
