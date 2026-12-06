@@ -31,7 +31,7 @@ const ROAD_SURFACES = {
 function makeDieselBuffers(ctx) {
   const sr = ctx.sampleRate;
   const cycle = 120 / DIESEL_BASE_RPM;
-  const cycles = 8;
+  const cycles = 24; // pitkä silmukka: ei kuultavaa toistoa
   const len = Math.round(cycle * cycles * sr);
   const pulseBuf = ctx.createBuffer(1, len, sr);
   const knockBuf = ctx.createBuffer(1, len, sr);
@@ -50,10 +50,28 @@ function makeDieselBuffers(ctx) {
         const v = Math.sin(Math.PI * x) * (1 - x * 0.3) - 0.25 * Math.sin(2 * Math.PI * x) * x;
         e[(t0 + i) % len] += amp * v;
       }
-      const kl = Math.round(0.006 * sr);
-      const ka = amp * (0.6 + Math.random() * 0.5);
+      // Dieselnakutus: metallinen "tikitys" – palotilan paineisku soittaa
+      // lohkon ja kannen epäharmonisia resonansseja (ei kohinaa).
+      const kl = Math.round(0.012 * sr);
+      const ka = amp * (0.55 + Math.random() * 0.6);
+      const modes = [
+        [1650 + Math.random() * 80, 0.004, 1],
+        [2480 + Math.random() * 120, 0.003, 0.7],
+        [3350 + Math.random() * 150, 0.0022, 0.45],
+        [920 + Math.random() * 40, 0.006, 0.5],
+      ];
+      const ko = t0 + Math.round(0.0006 * sr);
       for (let i = 0; i < kl; i++) {
-        k[(t0 + i) % len] += ka * Math.exp(-i / sr / 0.0015) * (Math.random() * 2 - 1);
+        const tt = i / sr;
+        let v = 0;
+        for (const [f, d, g] of modes) v += g * Math.exp(-tt / d) * Math.sin(2 * Math.PI * f * tt);
+        k[(ko + i) % len] += ka * v;
+      }
+      // Ruiskutussuuttimen pieni naksahdus ennen sytytystä
+      const io = t0 - Math.round(0.004 * sr);
+      for (let i = 0; i < Math.round(0.002 * sr); i++) {
+        const tt = i / sr;
+        k[(io + i + len) % len] += 0.12 * amp * Math.exp(-tt / 0.0006) * Math.sin(2 * Math.PI * 4200 * tt);
       }
     }
   }
@@ -179,12 +197,26 @@ class Sound {
     this.exhaust.frequency.value = 450;
     this.exhGain = ctx.createGain();
     this.exhGain.gain.value = 0.9;
-    body.connect(shaper).connect(this.exhaust).connect(this.exhGain).connect(this.engineGain);
+    // Pakoputken putkiresonanssi: viive takaisinkytkennällä (n. 2,4 m putki)
+    const pipeIn = ctx.createGain();
+    const pipeDelay = ctx.createDelay(0.05);
+    pipeDelay.delayTime.value = 0.014;
+    const pipeFb = ctx.createGain();
+    pipeFb.gain.value = 0.42;
+    const pipeLp = ctx.createBiquadFilter();
+    pipeLp.type = 'lowpass';
+    pipeLp.frequency.value = 700;
+    pipeIn.connect(pipeDelay).connect(pipeLp).connect(pipeFb).connect(pipeDelay);
+    const pipeOut = ctx.createGain();
+    pipeIn.connect(pipeOut);
+    pipeLp.connect(pipeOut);
+    body.connect(shaper).connect(pipeIn);
+    pipeOut.connect(this.exhaust).connect(this.exhGain).connect(this.engineGain);
     // Dieselnakutus: hillitty, keskitaajuinen
     const knockBp = ctx.createBiquadFilter();
     knockBp.type = 'bandpass';
-    knockBp.frequency.value = 1300;
-    knockBp.Q.value = 0.8;
+    knockBp.frequency.value = 2000;
+    knockBp.Q.value = 0.5;
     this.knockLevel = ctx.createGain();
     this.knockLevel.gain.value = 0;
     this.knockSrc.connect(knockBp).connect(this.knockLevel).connect(this.engineGain);
@@ -396,9 +428,9 @@ class Sound {
     this.exhSrc.playbackRate.setTargetAtTime(rate, t, 0.03);
     this.knockSrc.playbackRate.setTargetAtTime(rate, t, 0.03);
     this.exhaust.frequency.setTargetAtTime(380 + r01 * 450 + load * 350, t, 0.05);
-    this.exhGain.gain.setTargetAtTime(0.8 + load * 0.4, t, 0.05);
+    this.exhGain.gain.setTargetAtTime(0.6 + load * 0.3, t, 0.05);
     // Diesel nakuttaa hieman tyhjäkäynnillä ja kuormassa matalilla kierroksilla
-    this.knockLevel.gain.setTargetAtTime(running ? 0.05 + load * 0.08 * (1 - r01 * 0.7) : 0, t, 0.05);
+    this.knockLevel.gain.setTargetAtTime(running ? (1.5 + load * 0.7) * (1 - r01 * 0.55) : 0, t, 0.05);
     this.intakeGain.gain.setTargetAtTime(running ? 0.03 + load * (0.08 + r01 * 0.15) : 0, t, 0.08);
     this.intakeFilter.frequency.setTargetAtTime(300 + r01 * 900, t, 0.1);
     const g = running && this.started ? 0.16 + load * 0.12 + r01 * 0.06 : 0;

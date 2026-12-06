@@ -52,6 +52,7 @@ const game = {
   airTime: 0,
   flipAcc: 0,
   tracks: [],
+  trackSet: new Set(),
   zoom: 1,
   toast: null,
   anchorInRange: false,
@@ -252,6 +253,7 @@ function buildWorld(levelId) {
   game.rockTipShown = false;
   game.stage = 0;
   game.tracks = [];
+  game.trackSet = new Set();
   game.airStartX = 0;
   game.airDist = 0;
   game.wheelieStartX = null;
@@ -356,6 +358,12 @@ function crash(reason) {
 // Tallennetaan kolikot ja ennätys heti, ettei mitään menetetä.
 function commitRun() {
   save.coins += game.runCoins;
+  const st = save.stats;
+  st.runs += 1;
+  st.distance += game.distance;
+  st.flips += game.run.flips;
+  st.coins += game.runCoins;
+  st.maxStage = Math.max(st.maxStage, game.stage + 1);
   const best = save.best[game.levelId] || 0;
   if (game.distance > best) {
     save.best[game.levelId] = game.distance;
@@ -475,7 +483,14 @@ function togglePause() {
       game.state = 'playing';
       togglePause();
     };
-    actions.append(quit, help, mute, es, cont);
+    const restart = el('button', 'ghost', '↻ Alusta');
+    restart.title = 'Aloita alusta (R)';
+    restart.onclick = () => {
+      game.state = 'playing';
+      hideOverlay();
+      startRun();
+    };
+    actions.append(quit, restart, help, mute, es, cont);
     box.append(volumeSliders(save, onVolumeChange));
     box.append(actions);
     panel.append(box);
@@ -716,36 +731,57 @@ function step() {
 }
 
 // Pölyä, kiviä tai lunta pyöristä, kun ne sutivat tai auto ajaa kovaa.
-// Renkaanjäljet pehmeällä alustalla: pisteitä maan pinnassa.
+// Renkaanjäljet pehmeällä alustalla: nappulakuvion painaumat maailman ruudukossa.
+const LUG_STEP = 0.1;
 function recordTracks(car) {
   const t = game.terrain;
   const r = car.cfg.wheelRadius;
+  const set = game.trackSet;
   for (const w of car.wheels) {
     const p = w.getPosition();
     if (t.isRocky(p.x)) continue;
     const gy = t.heightAt(p.x);
     if (p.y - r - gy > 0.06) continue;
-    const last = game.tracks[game.tracks.length - 1];
-    if (last && Math.abs(last.x - p.x) < 0.25) continue;
-    game.tracks.push({ x: p.x });
+    // Kosketusalue n. 0,3 m: painetaan kaikki sen nappulat
+    const k0 = Math.ceil((p.x - 0.15) / LUG_STEP);
+    const k1 = Math.floor((p.x + 0.15) / LUG_STEP);
+    for (let k = k0; k <= k1; k++) {
+      if (!set.has(k)) {
+        set.add(k);
+        game.tracks.push(k);
+      }
+    }
   }
-  if (game.tracks.length > 600) game.tracks.splice(0, game.tracks.length - 600);
+  if (game.tracks.length > 1500) {
+    for (const k of game.tracks.splice(0, game.tracks.length - 1500)) set.delete(k);
+  }
 }
 
 function drawTracks(xMin, xMax) {
   const t = game.terrain;
-  ctx.fillStyle = LEVEL_SURFACE[game.levelId] === 'snow' ? 'rgba(120,130,150,0.35)' : 'rgba(40,25,10,0.28)';
-  for (const q of game.tracks) {
-    if (q.x < xMin || q.x > xMax) continue;
-    const y0 = t.heightAt(q.x - 0.13);
-    const y1 = t.heightAt(q.x + 0.13);
+  const snow = LEVEL_SURFACE[game.levelId] === 'snow';
+  const dark = snow ? 'rgba(110,125,150,0.45)' : 'rgba(35,22,8,0.42)';
+  const light = snow ? 'rgba(255,255,255,0.5)' : 'rgba(255,240,210,0.12)';
+  for (const k of game.tracks) {
+    const x = k * LUG_STEP;
+    if (x < xMin || x > xMax) continue;
+    // Vuorottelevat nappulat: syvä ja matala, vino reuna (V-kuvio)
+    const deep = k % 2 === 0;
+    const w = deep ? 0.065 : 0.045;
+    const d = deep ? 0.095 : 0.06;
+    const y = t.heightAt(x);
+    const skew = deep ? 0.02 : -0.02;
+    ctx.fillStyle = dark;
     ctx.beginPath();
-    ctx.moveTo(q.x - 0.13, y0 + 0.005);
-    ctx.lineTo(q.x + 0.13, y1 + 0.005);
-    ctx.lineTo(q.x + 0.13, y1 - 0.06);
-    ctx.lineTo(q.x - 0.13, y0 - 0.06);
+    ctx.moveTo(x - w / 2, y + 0.003);
+    ctx.lineTo(x + w / 2, y + 0.003);
+    ctx.lineTo(x + w / 2 + skew, y - d);
+    ctx.lineTo(x - w / 2 + skew, y - d);
     ctx.closePath();
     ctx.fill();
+    // Painauman reunan korostus (kohollaan oleva maa nappuloiden välissä)
+    ctx.fillStyle = light;
+    ctx.fillRect(x + w / 2, y - 0.012, 0.012, 0.014);
   }
 }
 
@@ -916,9 +952,145 @@ function render() {
   car.draw(ctx, game.alpha);
   ctx.restore();
 
+  drawTimeOfDay(car);
+  drawWeather();
+
   drawFloaters();
   ctx.restore();
   if (game.state !== 'menu') drawHud();
+}
+
+// ---------- Vuorokaudenaika ----------
+// Vaiheiden edetessä päivä kääntyy illaksi ja yöksi: lämmin ilta-aurinko,
+// sitten hämärä. Hämärässä syttyvät ajovalot (ja lisävalot).
+function dayPhase() {
+  if (game.state === 'menu') return { warm: 0, night: 0 };
+  const sf = game.distance / STAGE_LEN;
+  const warm = Math.max(0, 1 - Math.abs(sf - 3) / 1.3) * 0.22;
+  const night = Math.max(0, Math.min(1, (sf - 3.6) / 1.6)) * 0.58;
+  return { warm, night };
+}
+
+function drawTimeOfDay(car) {
+  const { warm, night } = dayPhase();
+  car.lightsOn = night > 0.12;
+  if (warm > 0.005) {
+    ctx.fillStyle = `rgba(255,130,50,${warm})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (night <= 0.005) return;
+  ctx.fillStyle = `rgba(8,12,40,${night})`;
+  ctx.fillRect(0, 0, W, H);
+  if (!car.lightsOn) return;
+  // Valokeilat: lisätään valoa (lighter) pimennyksen päälle
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const ch = car.chassis;
+  const beam = (lx, ly, len, spread, alpha) => {
+    const p = ch.getWorldPoint(planck.Vec2(lx, ly));
+    const a = ch.getAngle();
+    const [sx, sy] = toScreen(p.x, p.y);
+    const L = len * ppm;
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, L);
+    g.addColorStop(0, `rgba(255,240,190,${alpha})`);
+    g.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    const dirs = [-spread, spread];
+    for (const d of dirs) {
+      const ang = -(a - 0.05 + d);
+      ctx.lineTo(sx + Math.cos(ang) * L, sy + Math.sin(ang) * L);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+  const k = night / 0.58;
+  beam(BJ40.nose + 0.05, 0.085, 10, 0.16, 0.45 * k);
+  if (car.cfg.lightbar) beam(0.55, BJ40.roof + (car.cfg.rack ? 0.28 : 0.1), 16, 0.28, 0.4 * k);
+  ctx.restore();
+}
+
+// ---------- Sää ----------
+// Ruutukoordinaateissa liikkuvat hiukkaset; kamera liikuttaa niitä parallaksina.
+const WEATHER = {
+  maaseutu: { kind: 'leaf', n: 14 },
+  suo: { kind: 'rain', n: 140 },
+  hiekkakuoppa: { kind: 'dust', n: 70 },
+  tunturi: { kind: 'snow', n: 130 },
+};
+
+function updateWeather(dt) {
+  const cfg = WEATHER[game.levelId];
+  if (!cfg) return;
+  const w = game.weather || (game.weather = []);
+  while (w.length < cfg.n) {
+    w.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random(), ph: Math.random() * 6.28 });
+  }
+  if (w.length > cfg.n) w.length = cfg.n;
+  const dcx = (game.camX - (game.lastCamX ?? game.camX)) * ppm;
+  const dcy = (game.camY - (game.lastCamY ?? game.camY)) * ppm;
+  game.lastCamX = game.camX;
+  game.lastCamY = game.camY;
+  for (const q of w) {
+    let vx = 0;
+    let vy = 0;
+    if (cfg.kind === 'snow') {
+      vx = -15 + Math.sin(game.time * 1.3 + q.ph) * 20;
+      vy = 30 + q.s * 40;
+    } else if (cfg.kind === 'rain') {
+      vx = -90;
+      vy = 650 + q.s * 250;
+    } else if (cfg.kind === 'dust') {
+      vx = -220 - q.s * 260;
+      vy = Math.sin(game.time * 2 + q.ph) * 25;
+    } else {
+      vx = -30 + Math.sin(game.time * 0.9 + q.ph) * 40;
+      vy = 25 + q.s * 20;
+    }
+    const par = 0.5 + q.s * 0.5; // lähemmät liikkuvat enemmän
+    q.x += vx * dt - dcx * par;
+    q.y += vy * dt + dcy * par;
+    if (q.x < -20) q.x += W + 40;
+    if (q.x > W + 20) q.x -= W + 40;
+    if (q.y > H + 20) q.y -= H + 40;
+    if (q.y < -20) q.y += H + 40;
+  }
+}
+
+function drawWeather() {
+  const cfg = WEATHER[game.levelId];
+  if (!cfg || !game.weather) return;
+  ctx.save();
+  for (const q of game.weather) {
+    if (cfg.kind === 'snow') {
+      ctx.fillStyle = `rgba(255,255,255,${0.5 + q.s * 0.4})`;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 1.2 + q.s * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (cfg.kind === 'rain') {
+      ctx.strokeStyle = `rgba(200,220,240,${0.25 + q.s * 0.3})`;
+      ctx.lineWidth = 1 + q.s * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(q.x, q.y);
+      ctx.lineTo(q.x + 2, q.y - 10 - q.s * 8);
+      ctx.stroke();
+    } else if (cfg.kind === 'dust') {
+      ctx.fillStyle = `rgba(225,195,140,${0.15 + q.s * 0.3})`;
+      ctx.fillRect(q.x, q.y, 2 + q.s * 3, 1.5 + q.s);
+    } else {
+      // Lehdet: pieniä keltaisia ja oransseja, kieppuvat
+      ctx.fillStyle = q.s > 0.5 ? 'rgba(230,170,40,0.8)' : 'rgba(200,100,40,0.8)';
+      ctx.save();
+      ctx.translate(q.x, q.y);
+      ctx.rotate(game.time * 2 + q.ph);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4 + q.s * 2, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
 }
 
 // Matkatolpat 100 m välein ja ennätyslippu.
@@ -1191,6 +1363,7 @@ function drawHud() {
 function updateEffects(dt) {
   game.time += dt;
   game.shake = Math.max(0, game.shake - dt * 0.8);
+  updateWeather(dt);
   for (const f of game.floaters) f.t += dt;
   game.floaters = game.floaters.filter((f) => f.t < 1.2);
   if (game.toast) {

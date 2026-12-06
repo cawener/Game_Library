@@ -70,8 +70,13 @@ function buildVehicleConfig(up, colorId = 'red') {
     maxSpeed: 15 + 1.3 * up.engine,
     suspensionHz: 3.6 + 0.18 * up.suspension,
     suspensionDamping: 0.5 + 0.07 * up.suspension,
-    fuelCapacity: 100 + 30 * up.tank,
+    // Kattotelineen kanisterit / lisäakku: +15 % kapasiteettia
+    fuelCapacity: 100 + 30 * up.tank + (up.rack ? 15 : 0),
     hasWinch: up.winch > 0,
+    snorkel: !!up.snorkel,
+    rack: !!up.rack,
+    bullbar: !!up.bullbar,
+    lightbar: !!up.lightbar,
     bodyColor: col[0],
     bodyLight: col[1],
     bodyShade: col[2],
@@ -821,6 +826,83 @@ class Vehicle {
     // Merkki ja sivuheijastin lokasuojassa
     box(0.98, 0.06, 1.26, 0.085, '#dadada');
     box(1.6, 0.0, 1.67, 0.04, '#f0a020');
+
+    this.drawAccessories(ctx);
+  }
+
+  // Lisävarusteet: snorkkeli, kattoteline kanistereineen, puskurisuoja, lisävalot.
+  drawAccessories(ctx) {
+    const cfg = this.cfg;
+    const B = BJ40;
+    const tube = (pts, color, w) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    };
+    if (cfg.bullbar) {
+      // Putkesta taivutettu puskurisuoja ajovalojen eteen
+      const fx = B.bumper + 0.06;
+      tube([[B.bumper - 0.05, -0.25], [fx, -0.22], [fx + 0.03, 0.18], [B.nose - 0.02, 0.27]], '#1d1d1d', 0.05);
+      tube([[fx + 0.015, -0.02], [B.nose + 0.02, -0.02]], '#1d1d1d', 0.035);
+      tube([[fx, -0.2], [fx + 0.025, 0.15]], 'rgba(255,255,255,0.25)', 0.012);
+    }
+    if (cfg.snorkel) {
+      // Snorkkeli: lokasuojasta A-pilarin viertä katon tasalle, imupää eteenpäin
+      const x0 = B.cowl + 0.1;
+      tube([[x0, B.fender - 0.02], [x0, B.fender + 0.12], [B.wsTop + 0.13, B.winTop], [B.wsTop + 0.11, B.roof + 0.04]], '#1b1b1b', 0.075);
+      ctx.fillStyle = '#262626';
+      ctx.beginPath();
+      ctx.roundRect(B.wsTop + 0.06, B.roof + 0.01, 0.18, 0.1, 0.03);
+      ctx.fill();
+      tube([[B.wsTop + 0.115, B.fender + 0.2], [B.wsTop + 0.135, B.winTop - 0.1]], 'rgba(255,255,255,0.2)', 0.015);
+    }
+    const ry = B.roof + 0.03;
+    if (cfg.rack) {
+      // Kattoteline: kaiteet ja tolpat
+      ctx.fillStyle = '#2a2a2a';
+      for (const x of [-1.8, -1.2, -0.6, 0.0, 0.45]) ctx.fillRect(x - 0.02, B.roof - 0.01, 0.04, 0.08);
+      tube([[-1.85, ry + 0.06], [0.5, ry + 0.06]], '#2a2a2a', 0.035);
+      tube([[-1.85, ry + 0.18], [0.5, ry + 0.18]], '#2a2a2a', 0.03);
+      // Kaksi kanisteria ja kuormapeite
+      for (const x of [-1.7, -1.42]) {
+        ctx.fillStyle = '#4b5b2c';
+        ctx.beginPath();
+        ctx.roundRect(x, ry + 0.07, 0.24, 0.3, 0.03);
+        ctx.fill();
+        ctx.fillStyle = '#3a4722';
+        ctx.fillRect(x + 0.04, ry + 0.37, 0.08, 0.04);
+        ctx.strokeStyle = '#6b7c45';
+        ctx.lineWidth = 0.015;
+        ctx.beginPath();
+        ctx.moveTo(x + 0.04, ry + 0.12);
+        ctx.lineTo(x + 0.2, ry + 0.3);
+        ctx.moveTo(x + 0.2, ry + 0.12);
+        ctx.lineTo(x + 0.04, ry + 0.3);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#6a5a40';
+      ctx.beginPath();
+      ctx.roundRect(-1.05, ry + 0.07, 0.85, 0.2, 0.06);
+      ctx.fill();
+      tube([[-0.85, ry + 0.07], [-0.85, ry + 0.27]], '#4a3d2a', 0.02);
+      tube([[-0.45, ry + 0.07], [-0.45, ry + 0.27]], '#4a3d2a', 0.02);
+    }
+    if (cfg.lightbar) {
+      // Lisävalot katon etureunassa
+      const lx = cfg.rack ? 0.15 : 0.2;
+      const ly = cfg.rack ? ry + 0.2 : ry + 0.02;
+      ctx.fillStyle = '#222';
+      ctx.fillRect(lx, ly, 0.36, 0.1);
+      ctx.fillStyle = this.lightsOn ? '#fffbe0' : '#cfd6dc';
+      ctx.fillRect(lx + 0.33, ly + 0.015, 0.035, 0.07);
+      ctx.fillStyle = '#555';
+      ctx.fillRect(lx + 0.05, ly - 0.04, 0.03, 0.04);
+    }
   }
 
   drawWheel(ctx, w) {

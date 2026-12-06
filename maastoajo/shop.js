@@ -49,10 +49,18 @@ const UPGRADES = [
   },
 ];
 
+// Lisävarusteet: ulkonäkö ja pieniä etuja.
+const ACCESSORIES = [
+  { id: 'snorkel', name: 'Snorkkeli', max: 1, prices: [700], info: () => 'Ilmanotto katon tasalle – klassikkovaruste' },
+  { id: 'rack', name: 'Kattoteline', max: 1, prices: [1000], info: () => 'Varakanisterit: +15 % polttoainetta' },
+  { id: 'bullbar', name: 'Puskurisuoja', max: 1, prices: [600], info: () => 'Putkipuskuri keulaan' },
+  { id: 'lightbar', name: 'Lisävalot', max: 1, prices: [900], info: () => 'Valaisee tien hämärässä ja yöllä' },
+];
+
 function defaultSave() {
   return {
     coins: 0,
-    upgrades: { engine: 0, suspension: 0, tires: 0, lift: 0, tank: 0, winch: 0 },
+    upgrades: { engine: 0, suspension: 0, tires: 0, lift: 0, tank: 0, winch: 0, snorkel: 0, rack: 0, bullbar: 0, lightbar: 0 },
     unlocked: { maaseutu: true },
     best: {},
     level: 'maaseutu',
@@ -61,6 +69,7 @@ function defaultSave() {
     engineSound: 'diesel',
     vol: { engine: 1, fx: 1 },
     records: { air: 0, wheelie: 0 },
+    stats: { runs: 0, distance: 0, flips: 0, coins: 0, maxStage: 1 },
     missionsDone: [],
     tips: {},
   };
@@ -78,6 +87,7 @@ function loadSave() {
       s.tips = { ...raw.tips };
       s.vol = { ...defaultSave().vol, ...raw.vol };
       s.records = { ...defaultSave().records, ...raw.records };
+      s.stats = { ...defaultSave().stats, ...raw.stats };
       s.missionsDone = Array.isArray(raw.missionsDone) ? raw.missionsDone : [];
     }
     // Vanha versio tallensi vain ennätyksen.
@@ -151,8 +161,17 @@ function renderGarage(root, save, handlers) {
   wrap.append(el('h2', null, 'Tehtävät'));
   wrap.append(renderMissions(save, null));
   const rec = save.records || {};
-  if (rec.air || rec.wheelie) {
-    wrap.append(el('p', 'records', `Pisin ilmalento ${(rec.air || 0).toFixed(1)} m · Pisin keulinta ${(rec.wheelie || 0).toFixed(1)} m`));
+  const st = save.stats;
+  if (st.runs > 0) {
+    const km = st.distance >= 10000 ? `${(st.distance / 1000).toFixed(1)} km` : `${st.distance} m`;
+    wrap.append(
+      el(
+        'p',
+        'records',
+        `Ajoja ${st.runs} · Yhteensä ${km} · Ansaittu ${st.coins} · Voltteja ${st.flips} · Paras vaihe ${st.maxStage}` +
+          ` · Pisin ilmalento ${(rec.air || 0).toFixed(1)} m · Pisin keulinta ${(rec.wheelie || 0).toFixed(1)} m`
+      )
+    );
   }
 
   // Kentät
@@ -187,7 +206,11 @@ function renderGarage(root, save, handlers) {
   // Päivitykset
   wrap.append(el('h2', null, 'Talli: BJ40'));
   const ups = el('div', 'upgrades');
-  for (const u of UPGRADES) {
+  for (const u of [...UPGRADES, null, ...ACCESSORIES]) {
+    if (!u) {
+      ups.append(el('h2', null, 'Lisävarusteet'));
+      continue;
+    }
     const lvl = save.upgrades[u.id];
     const row = el('div', 'up-row');
     const name = el('div', 'up-name');
