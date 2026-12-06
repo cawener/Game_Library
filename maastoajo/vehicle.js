@@ -120,7 +120,9 @@ class Vehicle {
     part([[-2.02, 0.3], [0.72, 0.3], [0.66, 1.08], [-1.9, 1.11]], 0.4, 0.4, 'cabin');
     // Puskurit (alakulmat viistetty, liukkaat)
     part([[1.6, -0.36], [1.68, -0.42], [1.86, -0.34], [1.86, -0.24], [1.6, -0.24]], 1, 0.15, 'chassis');
-    part([[-2.1, -0.3], [-2.04, -0.36], [-1.94, -0.36], [-1.94, -0.2], [-2.1, -0.2]], 0.5, 0.15, 'chassis');
+    part([[-2.1, -0.26], [-2.03, -0.35], [-1.94, -0.36], [-1.94, -0.2], [-2.1, -0.2]], 0.5, 0.1, 'chassis');
+    // Takaoven vararengas: pyöristetty ja liukas, jottei auto jää seisomaan takapäänsä varaan.
+    part([[-2.02, -0.24], [-2.12, -0.26], [-2.22, -0.14], [-2.24, 0.12], [-2.18, 0.36], [-2.02, 0.4]], 0.3, 0.1, 'chassis');
 
     // Akselit ja tasauspyörästöt pysyvät pyörien korkeudella, vaikka koria
     // nostetaan. Mallinnetaan ne anturi-kappaleina (eivät törmää, mutta painavat),
@@ -322,6 +324,22 @@ class Vehicle {
     for (const j of this.joints) {
       j.setMotorSpeed(speed);
       j.setMaxMotorTorque(torque);
+    }
+
+    // Pystyyn nousun esto: jos keula nousee maassa liian jyrkästi (auto seisoisi
+    // takapuskurinsa varassa), vääntöä leikataan ja keulaa painetaan alas.
+    let pitch = this.chassis.getAngle() % (Math.PI * 2);
+    if (pitch > Math.PI) pitch -= Math.PI * 2;
+    if (pitch < -Math.PI) pitch += Math.PI * 2;
+    if (!this.airborne && pitch > 0.95 && pitch < 2.2) {
+      const k = Math.min(1, (pitch - 0.95) / 0.35);
+      if (gas && pitch > 1.1) {
+        const cut = 1 - 0.8 * Math.min(1, (pitch - 1.1) / 0.3);
+        for (const j of this.joints) j.setMaxMotorTorque(torque * cut);
+      }
+      if (this.chassis.getAngularVelocity() > -1.5) {
+        this.chassis.applyTorque(-this.chassis.getInertia() * 4 * k, true);
+      }
     }
 
     // Ilmassa kaasu kallistaa keulaa ylös, jarru alas.
@@ -556,6 +574,10 @@ class Vehicle {
     ctx.fill();
     outline(0.02);
 
+    // Kyljen vaakasuora prässilinja (lavasta oven etureunaan)
+    line([[B.rear + 0.06, 0.085], [B.cowl, 0.085]], 'rgba(255,255,255,0.22)', 0.018);
+    line([[B.rear + 0.06, 0.068], [B.cowl, 0.068]], 'rgba(0,0,0,0.22)', 0.014);
+
     // --- Ikkunat ---
     const glass = ctx.createLinearGradient(0, B.winTop, 0, yb);
     glass.addColorStop(0, '#dcedf3');
@@ -599,7 +621,17 @@ class Vehicle {
       ctx.fill();
     }
     line([[-0.99, wy0], [-0.99, wy1]], cfg.roofShade, 0.03); // liukuikkunan puite
-    line([[B.cowl - 0.3, wy0], [B.cowl - 0.22, wy1]], cfg.bodyShade, 0.03); // tuuletusikkuna
+    // Kääntyvä tuuletusikkuna oven ikkunan etuosassa: korin värinen puite
+    line([[B.cowl - 0.27, wy0], [B.cowl - 0.25, wy1 + 0.01]], cfg.bodyColor, 0.045);
+    line([[B.cowl - 0.27, wy0], [B.cowl - 0.25, wy1 + 0.01]], 'rgba(0,0,0,0.35)', 0.01);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.beginPath();
+    ctx.moveTo(B.cowl - 0.23, wy0 + 0.02);
+    ctx.lineTo(B.cowl - 0.11, wy0 + 0.02);
+    ctx.lineTo(B.wsTop - 0.04, wy1 - 0.02);
+    ctx.lineTo(B.cowl - 0.22, wy1 - 0.02);
+    ctx.closePath();
+    ctx.fill();
 
     // Kuski
     const dx = 0.1;
@@ -642,6 +674,37 @@ class Vehicle {
     ctx.arc(-1.82, 0.06, 0.055, 0, Math.PI * 2);
     ctx.fill();
     box(B.rear - 0.02, -0.14, B.rear + 0.04, 0.08, '#d0201a');
+
+    // --- Vararengas takaovessa (sivulta näkyy kulutuspinta) ---
+    {
+      const sr = 0.38;
+      const cy = -0.3 + sr;
+      const x0 = B.rear - 0.23;
+      const x1 = B.rear - 0.01;
+      // Kiinnike
+      box(B.rear - 0.04, cy - 0.05, B.rear + 0.01, cy + 0.05, '#555');
+      ctx.fillStyle = '#1b1b1b';
+      ctx.beginPath();
+      ctx.roundRect(x0, cy - sr, x1 - x0, sr * 2, 0.09);
+      ctx.fill();
+      // Kulutuspinnan nappulat
+      ctx.fillStyle = '#2e2e2e';
+      for (let y = cy - sr + 0.07; y < cy + sr - 0.06; y += 0.075) {
+        ctx.fillRect(x0 + 0.02, y, 0.08, 0.035);
+        ctx.fillRect(x0 + 0.12, y + 0.037, 0.08, 0.035);
+      }
+      // Sivupinnan pyöristys
+      const sg = ctx.createLinearGradient(x0, 0, x1, 0);
+      sg.addColorStop(0, 'rgba(255,255,255,0.12)');
+      sg.addColorStop(0.5, 'rgba(255,255,255,0)');
+      sg.addColorStop(1, 'rgba(0,0,0,0.35)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.roundRect(x0, cy - sr, x1 - x0, sr * 2, 0.09);
+      ctx.fill();
+      // Vanteen keskiö näkyy kapeana
+      box(x1 - 0.03, cy - 0.12, x1 + 0.005, cy + 0.12, '#cfcabd');
+    }
 
     // --- Konepelti: tasainen, nousee selvästi lokasuojien yläpuolelle ---
     const hoodFront = B.nose - 0.07;
