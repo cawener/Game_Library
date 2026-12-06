@@ -11,79 +11,58 @@
 'use strict';
 
 const IDLE_RPM = 750;
-const MAX_RPM = 3600;
+const MAX_RPM = 3000;
 const GEARS_H = [0.22, 0.45, 0.72, 1.0]; // vaihteen huippunopeus osuutena ajonopeudesta
 const GEARS_L = [0.55, 1.0];
 const DIESEL_BASE_RPM = 1000; // äänipuskurin kierrosluku
 
 // Alustojen rengasäänet: jyrinä (tread), kahina (swish).
 const ROAD_SURFACES = {
-  grass: { tread: 0.09, treadLp: 220, swish0: 0.008, swish: 0.03, swishF: 2600, swishQ: 0.7 },
-  mud: { tread: 0.13, treadLp: 160, swish0: 0.02, swish: 0.06, swishF: 450, swishQ: 2.5 },
-  sand: { tread: 0.05, treadLp: 200, swish0: 0.02, swish: 0.07, swishF: 1700, swishQ: 0.5 },
-  snow: { tread: 0.06, treadLp: 240, swish0: 0.015, swish: 0.05, swishF: 1200, swishQ: 0.9 },
-  rock: { tread: 0.1, treadLp: 320, swish0: 0.03, swish: 0.2, swishF: 1300, swishQ: 0.8 },
+  grass: { tread: 0.12, treadLp: 140, swish0: 0.004, swish: 0.018, swishF: 700, swishQ: 0.5, swishType: 'lowpass' },
+  mud: { tread: 0.14, treadLp: 110, swish0: 0.01, swish: 0.035, swishF: 380, swishQ: 1.5, swishType: 'bandpass' },
+  sand: { tread: 0.07, treadLp: 130, swish0: 0.01, swish: 0.035, swishF: 1100, swishQ: 0.5, swishType: 'lowpass' },
+  snow: { tread: 0.08, treadLp: 150, swish0: 0.008, swish: 0.03, swishF: 850, swishQ: 0.5, swishType: 'lowpass' },
+  rock: { tread: 0.12, treadLp: 220, swish0: 0.02, swish: 0.12, swishF: 1100, swishQ: 0.8, swishType: 'bandpass' },
 };
 
-// Lasketaan 6 moottorisykliä (kukin 4 sytytystä) toistettavaksi silmukaksi.
+// Sytytyspulssit silmukaksi: 8 moottorisykliä, kukin 4 sytytystä (1-3-4-2).
+// Pulssit ovat lyhyitä ja pehmeitä; ison koneen sävyn antavat kiinteät
+// pakoputken ja korin resonanssit (suodattimet), eivät pulssit itse.
 function makeDieselBuffers(ctx) {
   const sr = ctx.sampleRate;
   const cycle = 120 / DIESEL_BASE_RPM;
-  const cycles = 6;
+  const cycles = 8;
   const len = Math.round(cycle * cycles * sr);
-  const exhBuf = ctx.createBuffer(1, len, sr);
-  const knkBuf = ctx.createBuffer(1, len, sr);
-  const e = exhBuf.getChannelData(0);
-  const k = knkBuf.getChannelData(0);
-  const cylAmp = [1, 0.86, 0.95, 0.8]; // sytytysjärjestys 1-3-4-2, pienet erot
-  const pulseLen = Math.round(0.07 * sr);
-  const knockLen = Math.round(0.012 * sr);
+  const pulseBuf = ctx.createBuffer(1, len, sr);
+  const knockBuf = ctx.createBuffer(1, len, sr);
+  const e = pulseBuf.getChannelData(0);
+  const k = knockBuf.getChannelData(0);
+  const cylAmp = [1, 0.88, 0.95, 0.83];
+  const pw = Math.round(0.004 * sr);
   for (let c = 0; c < cycles; c++) {
     for (let cyl = 0; cyl < 4; cyl++) {
-      const jitter = (Math.random() - 0.5) * 0.04 * (cycle / 4);
-      const t0 = Math.round(((c * 4 + cyl) * cycle) / 4 * sr + jitter * sr);
-      const amp = cylAmp[cyl] * (0.9 + Math.random() * 0.2);
-      for (let i = 0; i < pulseLen; i++) {
-        const tt = i / sr;
-        const att = Math.min(1, tt / 0.0015);
-        const v =
-          Math.exp(-tt / 0.014) * Math.sin(2 * Math.PI * 62 * tt) +
-          0.7 * Math.exp(-tt / 0.009) * Math.sin(2 * Math.PI * 128 * tt + 0.6) +
-          0.45 * Math.exp(-tt / 0.005) * Math.sin(2 * Math.PI * 290 * tt + 1.1) +
-          0.2 * Math.exp(-tt / 0.003) * (Math.random() * 2 - 1);
-        e[(t0 + i) % len] += amp * att * v;
+      const jitter = (Math.random() - 0.5) * 0.03 * (cycle / 4);
+      const t0 = Math.round((((c * 4 + cyl) * cycle) / 4 + jitter) * sr);
+      const amp = cylAmp[cyl] * (0.92 + Math.random() * 0.16);
+      for (let i = 0; i < pw; i++) {
+        // painepulssi: nopea nousu, pehmeä lasku, perään pieni alipaine
+        const x = i / pw;
+        const v = Math.sin(Math.PI * x) * (1 - x * 0.3) - 0.25 * Math.sin(2 * Math.PI * x) * x;
+        e[(t0 + i) % len] += amp * v;
       }
-      // Nakutus: terävä kohinapurske juuri sytytyksen alussa
-      const ka = amp * (0.7 + Math.random() * 0.6);
-      for (let i = 0; i < knockLen; i++) {
-        const tt = i / sr;
-        k[(t0 + i + Math.round(0.0008 * sr)) % len] += ka * Math.exp(-tt / 0.0022) * (Math.random() * 2 - 1);
+      const kl = Math.round(0.006 * sr);
+      const ka = amp * (0.6 + Math.random() * 0.5);
+      for (let i = 0; i < kl; i++) {
+        k[(t0 + i) % len] += ka * Math.exp(-i / sr / 0.0015) * (Math.random() * 2 - 1);
       }
     }
   }
-  // Nakutuksen resonanssi (kaksinapainen kaistanpäästö ~2,3 kHz, kahdesti silmukan yli)
-  const f0 = 2300;
-  const q = 3;
-  const w = (2 * Math.PI * f0) / sr;
-  const alpha = Math.sin(w) / (2 * q);
-  const b0 = alpha, a0 = 1 + alpha, a1 = -2 * Math.cos(w), a2 = 1 - alpha;
-  const out = new Float32Array(len);
-  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < len; i++) {
-      const x = k[i];
-      const y = (b0 * x - b0 * x2 - a1 * y1 - a2 * y2) / a0;
-      x2 = x1; x1 = x; y2 = y1; y1 = y;
-      if (pass === 1) out[i] = y + k[i] * 0.25;
-    }
-  }
-  k.set(out);
   for (const d of [e, k]) {
     let peak = 0;
     for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(d[i]));
     for (let i = 0; i < len; i++) d[i] *= 0.9 / (peak || 1);
   }
-  return [exhBuf, knkBuf];
+  return [pulseBuf, knockBuf];
 }
 
 class Sound {
@@ -168,28 +147,48 @@ class Sound {
     this.engineGain.gain.value = 0;
     this.engineGain.connect(this.engineBus);
 
-    // Pakoputken pulssit ja nakutus valmiiksi lasketusta "moottorisyklistä":
-    // neljä sytytystä kahden kampiakselin kierroksen aikana, sylinterien välillä
-    // pieniä eroja. Kierrosluku = toistonopeus.
-    const [exh, knock] = makeDieselBuffers(ctx);
-    this.exhSrc = loop(exh);
+    // Sytytyspulssit -> kiinteät resonanssit (pakoputki, äänenvaimennin, kori)
+    // -> pehmeä saturaatio -> äänenvaimentimen alipäästö.
+    const [pulses, knock] = makeDieselBuffers(ctx);
+    this.exhSrc = ctx.createBufferSource();
+    this.exhSrc.buffer = pulses;
+    this.exhSrc.loop = true;
     this.knockSrc = ctx.createBufferSource();
     this.knockSrc.buffer = knock;
     this.knockSrc.loop = true;
+    const body = ctx.createGain();
+    for (const [f, q, g] of [[68, 1.4, 0.65], [135, 1.8, 0.95], [240, 2.2, 1.0], [390, 2.5, 0.35]]) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f;
+      bp.Q.value = q;
+      const gg = ctx.createGain();
+      gg.gain.value = g * 6;
+      this.exhSrc.connect(bp).connect(gg).connect(body);
+    }
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) {
+      const x = (i / 1023) * 2 - 1;
+      curve[i] = Math.tanh(x * 1.8) / Math.tanh(1.8);
+    }
+    shaper.curve = curve;
     this.exhaust = ctx.createBiquadFilter();
     this.exhaust.type = 'lowpass';
-    this.exhaust.Q.value = 0.7;
-    this.exhaust.frequency.value = 600;
+    this.exhaust.Q.value = 0.5;
+    this.exhaust.frequency.value = 450;
     this.exhGain = ctx.createGain();
     this.exhGain.gain.value = 0.9;
-    this.exhSrc.connect(this.exhaust).connect(this.exhGain).connect(this.engineGain);
+    body.connect(shaper).connect(this.exhaust).connect(this.exhGain).connect(this.engineGain);
+    // Dieselnakutus: hillitty, keskitaajuinen
+    const knockBp = ctx.createBiquadFilter();
+    knockBp.type = 'bandpass';
+    knockBp.frequency.value = 1300;
+    knockBp.Q.value = 0.8;
     this.knockLevel = ctx.createGain();
     this.knockLevel.gain.value = 0;
-    const knockHp = ctx.createBiquadFilter();
-    knockHp.type = 'highpass';
-    knockHp.frequency.value = 900;
-    this.knockSrc.connect(knockHp).connect(this.knockLevel).connect(this.engineGain);
-    // Molemmat käynnistetään samaan aikaan, jotta nakutus osuu sytytyksiin.
+    this.knockSrc.connect(knockBp).connect(this.knockLevel).connect(this.engineGain);
+    this.exhSrc.start();
     this.knockSrc.start();
 
     // Imuilma
@@ -215,12 +214,12 @@ class Sound {
     this.treadFilter.type = 'lowpass';
     this.treadFilter.frequency.value = 260;
     this.treadAm = ctx.createGain();
-    this.treadAm.gain.value = 0.5;
+    this.treadAm.gain.value = 0.75;
     this.treadOsc = ctx.createOscillator();
-    this.treadOsc.type = 'square';
+    this.treadOsc.type = 'sine';
     this.treadOsc.frequency.value = 20;
     const treadDepth = ctx.createGain();
-    treadDepth.gain.value = 0.5;
+    treadDepth.gain.value = 0.25;
     this.treadOsc.connect(treadDepth).connect(this.treadAm.gain);
     this.treadGain = ctx.createGain();
     this.treadGain.gain.value = 0;
@@ -256,7 +255,12 @@ class Sound {
     const ctx = this.ctx;
     this.eGain = ctx.createGain();
     this.eGain.gain.value = 0;
-    this.eGain.connect(this.engineBus);
+    // Pehmentävä alipäästö koko sähkömoottorin äänelle
+    const eLp = ctx.createBiquadFilter();
+    eLp.type = 'lowpass';
+    eLp.frequency.value = 1400;
+    eLp.Q.value = 0.5;
+    this.eGain.connect(eLp).connect(this.engineBus);
     const osc = (type, gain) => {
       const o = ctx.createOscillator();
       o.type = type;
@@ -266,16 +270,16 @@ class Sound {
       o.start();
       return { o, g };
     };
-    this.eMotor = osc('triangle', 0);
+    this.eMotor = osc('sine', 0);
     this.eMotor2 = osc('sine', 0); // 2. harmoninen
     this.eMotor3 = osc('sine', 0); // napaluvun mukainen ylä-ääni
     this.eGear = osc('sine', 0); // hammasrattaiden ryntö
     // Invertterin PWM-vinkuna: korkea ääni, hieman huojuva
     this.eInv = ctx.createOscillator();
-    this.eInv.type = 'square';
+    this.eInv.type = 'sine';
     const invHp = ctx.createBiquadFilter();
-    invHp.type = 'highpass';
-    invHp.frequency.value = 2500;
+    invHp.type = 'lowpass';
+    invHp.frequency.value = 3000;
     this.eInvGain = ctx.createGain();
     this.eInvGain.gain.value = 0;
     const vib = ctx.createOscillator();
@@ -288,8 +292,8 @@ class Sound {
     vib.start();
     // Invertterin suhina
     const hiss = ctx.createBiquadFilter();
-    hiss.type = 'highpass';
-    hiss.frequency.value = 6000;
+    hiss.type = 'bandpass';
+    hiss.frequency.value = 2500;
     this.eHiss = ctx.createGain();
     this.eHiss.gain.value = 0;
     loop(this.noise).connect(hiss).connect(this.eHiss).connect(this.eGain);
@@ -312,23 +316,22 @@ class Sound {
     this.eSpeed += (target - this.eSpeed) * Math.min(1, 8 * dt);
     const v = this.eSpeed;
     const load = running ? throttle : 0;
-    const fm = 60 + v * 1700;
+    const fm = 30 + v * 650;
     this.eMotor.o.frequency.setTargetAtTime(fm, t, 0.03);
     this.eMotor2.o.frequency.setTargetAtTime(fm * 2, t, 0.03);
-    this.eMotor3.o.frequency.setTargetAtTime(fm * 3.5, t, 0.03);
-    this.eGear.o.frequency.setTargetAtTime(fm * 0.41, t, 0.03);
-    const spin = Math.min(1, v * 4); // vinkuna kuuluu vasta liikkeellä
-    this.eMotor.g.gain.setTargetAtTime(spin * (0.008 + load * 0.018), t, 0.05);
-    this.eMotor2.g.gain.setTargetAtTime(spin * (0.003 + load * 0.007), t, 0.05);
-    this.eMotor3.g.gain.setTargetAtTime(spin * load * 0.002, t, 0.05);
-    this.eGear.g.gain.setTargetAtTime(spin * (0.015 + v * 0.025 + load * 0.012), t, 0.05);
-    // Invertteri: matalilla nopeuksilla portaittain nouseva "laulu", sitten tasainen
+    this.eMotor3.o.frequency.setTargetAtTime(fm * 3, t, 0.03);
+    this.eGear.o.frequency.setTargetAtTime(fm * 0.5, t, 0.03);
+    const spin = Math.min(1, v * 4); // ääni kuuluu vasta liikkeellä
+    this.eMotor.g.gain.setTargetAtTime(spin * (0.004 + load * 0.007), t, 0.05);
+    this.eMotor2.g.gain.setTargetAtTime(spin * (0.001 + load * 0.0015), t, 0.05);
+    this.eMotor3.g.gain.setTargetAtTime(0, t, 0.05);
+    this.eGear.g.gain.setTargetAtTime(spin * (0.008 + v * 0.01 + load * 0.004), t, 0.05);
+    // Invertteri: hyvin hiljainen pehmeä vire, nousee portaittain lähdössä
     const step = Math.min(4, Math.floor(v * 12));
-    const fInv = v < 0.33 ? 2600 * Math.pow(1.122, step) : 4200 + v * 600;
+    const fInv = v < 0.33 ? 900 * Math.pow(1.122, step) : 1400 + v * 300;
     this.eInv.frequency.setTargetAtTime(fInv, t, 0.02);
-    // Tyhjäkäynnillä vain aavistus invertterin huminaa
-    this.eInvGain.gain.setTargetAtTime(running ? 0.0003 + spin * (0.0006 + load * 0.002) : 0, t, 0.05);
-    this.eHiss.gain.setTargetAtTime(running ? 0.0012 + spin * load * 0.004 : 0, t, 0.08);
+    this.eInvGain.gain.setTargetAtTime(running ? spin * load * 0.0012 : 0, t, 0.05);
+    this.eHiss.gain.setTargetAtTime(running ? 0.0004 + spin * load * 0.0012 : 0, t, 0.08);
     this.eRumble.gain.setTargetAtTime(Math.min(1, v * 1.5) * (0.12 + load * 0.1), t, 0.08);
     this.eRumbleF.frequency.setTargetAtTime(90 + v * 350, t, 0.1);
     this.eGain.gain.setTargetAtTime(this.started && this.ctx ? 1 : 0, t, 0.1);
@@ -392,11 +395,11 @@ class Sound {
     const rate = Math.max(0.05, this.rpm / DIESEL_BASE_RPM);
     this.exhSrc.playbackRate.setTargetAtTime(rate, t, 0.03);
     this.knockSrc.playbackRate.setTargetAtTime(rate, t, 0.03);
-    this.exhaust.frequency.setTargetAtTime(500 + r01 * 1400 + load * 900, t, 0.05);
-    this.exhGain.gain.setTargetAtTime(0.75 + load * 0.35, t, 0.05);
-    // Diesel nakuttaa eniten matalilla kierroksilla kuormituksessa ja tyhjäkäynnillä
-    this.knockLevel.gain.setTargetAtTime(running ? 0.3 + load * 0.35 * (1 - r01 * 0.6) : 0, t, 0.05);
-    this.intakeGain.gain.setTargetAtTime(running ? 0.05 + load * (0.15 + r01 * 0.3) : 0, t, 0.08);
+    this.exhaust.frequency.setTargetAtTime(380 + r01 * 450 + load * 350, t, 0.05);
+    this.exhGain.gain.setTargetAtTime(0.8 + load * 0.4, t, 0.05);
+    // Diesel nakuttaa hieman tyhjäkäynnillä ja kuormassa matalilla kierroksilla
+    this.knockLevel.gain.setTargetAtTime(running ? 0.05 + load * 0.08 * (1 - r01 * 0.7) : 0, t, 0.05);
+    this.intakeGain.gain.setTargetAtTime(running ? 0.03 + load * (0.08 + r01 * 0.15) : 0, t, 0.08);
     this.intakeFilter.frequency.setTargetAtTime(300 + r01 * 900, t, 0.1);
     const g = running && this.started ? 0.16 + load * 0.12 + r01 * 0.06 : 0;
     this.engineGain.gain.setTargetAtTime(g, t, running ? 0.06 : 0.35);
@@ -412,29 +415,22 @@ class Sound {
     const P = ROAD_SURFACES[surface] || ROAD_SURFACES.grass;
     // Nappuloiden tahti: 18 nappulaa kierroksella
     this.treadOsc.frequency.setTargetAtTime(Math.max(2, sp * 7.2), t, 0.05);
-    this.treadFilter.frequency.setTargetAtTime(P.treadLp + v * 250, t, 0.1);
+    this.treadFilter.frequency.setTargetAtTime(P.treadLp + v * 120, t, 0.1);
     this.treadGain.gain.setTargetAtTime(on * Math.min(1, sp * 0.6) * (P.tread + v * P.tread), t, 0.08);
     this.roadFilter.frequency.setTargetAtTime(P.swishF + v * P.swishF * 0.4, t, 0.1);
     this.roadFilter.Q.value = P.swishQ;
+    if (this.roadFilter.type !== P.swishType) this.roadFilter.type = P.swishType;
     this.roadGain.gain.setTargetAtTime(on * (P.swish0 * Math.min(1, sp) + v * P.swish), t, 0.08);
     if (airborne || sp < 0.3) return;
     const r = Math.random();
     if (surface === 'rock') {
-      if (r < 0.02 + v * 0.08) this.thump(0.08 + Math.random() * 0.1, 260 + Math.random() * 300);
+      if (r < 0.015 + v * 0.05) this.thump(0.06 + Math.random() * 0.08, 200 + Math.random() * 200);
     } else if (surface === 'mud') {
-      // Mudan litinä: matala liukuva "plops"
-      if (r < 0.03 + v * 0.05) {
-        const f = 180 + Math.random() * 120;
-        this.beep(f, 0.12, 'sine', 0.05 + v * 0.05, 0, f * 0.45);
+      // Mudan litinä: harvakseltaan pehmeä matala "plops"
+      if (r < 0.008 + v * 0.02) {
+        const f = 150 + Math.random() * 80;
+        this.beep(f, 0.14, 'sine', 0.025 + v * 0.025, 0, f * 0.5);
       }
-    } else if (surface === 'snow') {
-      // Lumen narskunta: lyhyitä kohinanaksauksia
-      if (r < 0.15 + v * 0.3) this.tick(0.05 + v * 0.06, 1400 + Math.random() * 1200, 0.03);
-    } else if (surface === 'grass') {
-      // Pikkukivet ja oksat renkaan alla
-      if (r < 0.03 + v * 0.1) this.tick(0.03 + Math.random() * 0.04, 2500 + Math.random() * 2500, 0.012);
-    } else if (surface === 'sand') {
-      if (r < 0.04 + v * 0.06) this.tick(0.025, 3500 + Math.random() * 2000, 0.02);
     }
   }
 

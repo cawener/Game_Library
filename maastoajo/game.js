@@ -51,6 +51,7 @@ const game = {
   particles: [],
   airTime: 0,
   flipAcc: 0,
+  tracks: [],
   zoom: 1,
   toast: null,
   anchorInRange: false,
@@ -94,6 +95,14 @@ window.addEventListener('keydown', (e) => {
     case 'F1':
       showHelp();
       break;
+    case 'KeyR':
+      if (game.state === 'over') startRun();
+      else if (game.state === 'paused') {
+        game.state = 'playing';
+        hideOverlay();
+        startRun();
+      } else return;
+      break;
     case 'Enter':
     case 'Space':
       if (game.state === 'menu' || game.state === 'over') startRun();
@@ -104,6 +113,14 @@ window.addEventListener('keydown', (e) => {
   }
   e.preventDefault();
 });
+// Välilehden vaihtuessa peli pysähtyy itsestään.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.state === 'playing') togglePause();
+});
+window.addEventListener('blur', () => {
+  for (const k in keys) keys[k] = false;
+});
+
 window.addEventListener('keyup', (e) => {
   const k = KEYMAP[e.code];
   if (k) keys[k] = false;
@@ -234,6 +251,7 @@ function buildWorld(levelId) {
   game.lowFuelWarned = false;
   game.rockTipShown = false;
   game.stage = 0;
+  game.tracks = [];
   game.airStartX = 0;
   game.airDist = 0;
   game.wheelieStartX = null;
@@ -476,6 +494,7 @@ const HELP_ROWS = [
   ['Esc / P', 'Tauko'],
   ['H', 'Tämä ohje'],
   ['M / 🔊', 'Äänet päälle/pois (myös yläkulman napista)'],
+  ['R', 'Uusi yritys (tauolla tai ajon jälkeen)'],
 ];
 const HELP_TIPS = [
   'Kerää polttoainekanistereita, muuten matka loppuu.',
@@ -686,7 +705,10 @@ function step() {
     }
     if (game.stuckTimer > 20) crash('Jumissa!');
   }
-  if (playing || game.state === 'crashed') emitDust(car, inp);
+  if (playing || game.state === 'crashed') {
+    emitDust(car, inp);
+    recordTracks(car);
+  }
   if (game.state === 'crashed') {
     game.crashTimer -= DT;
     if (game.crashTimer <= 0) showGameOver();
@@ -694,6 +716,39 @@ function step() {
 }
 
 // Pölyä, kiviä tai lunta pyöristä, kun ne sutivat tai auto ajaa kovaa.
+// Renkaanjäljet pehmeällä alustalla: pisteitä maan pinnassa.
+function recordTracks(car) {
+  const t = game.terrain;
+  const r = car.cfg.wheelRadius;
+  for (const w of car.wheels) {
+    const p = w.getPosition();
+    if (t.isRocky(p.x)) continue;
+    const gy = t.heightAt(p.x);
+    if (p.y - r - gy > 0.06) continue;
+    const last = game.tracks[game.tracks.length - 1];
+    if (last && Math.abs(last.x - p.x) < 0.25) continue;
+    game.tracks.push({ x: p.x });
+  }
+  if (game.tracks.length > 600) game.tracks.splice(0, game.tracks.length - 600);
+}
+
+function drawTracks(xMin, xMax) {
+  const t = game.terrain;
+  ctx.fillStyle = LEVEL_SURFACE[game.levelId] === 'snow' ? 'rgba(120,130,150,0.35)' : 'rgba(40,25,10,0.28)';
+  for (const q of game.tracks) {
+    if (q.x < xMin || q.x > xMax) continue;
+    const y0 = t.heightAt(q.x - 0.13);
+    const y1 = t.heightAt(q.x + 0.13);
+    ctx.beginPath();
+    ctx.moveTo(q.x - 0.13, y0 + 0.005);
+    ctx.lineTo(q.x + 0.13, y1 + 0.005);
+    ctx.lineTo(q.x + 0.13, y1 - 0.06);
+    ctx.lineTo(q.x - 0.13, y0 - 0.06);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
 function emitDust(car, inp) {
   const t = game.terrain;
   // Dieselin pakokaasu: kaasua painettaessa mustia savupöllähdyksiä
@@ -847,6 +902,7 @@ function render() {
   ctx.translate(-camX, -camY);
   terrain.drawTrees(ctx, xMin, xMax);
   terrain.draw(ctx, xMin, xMax, yMin);
+  drawTracks(xMin, xMax);
   ctx.restore();
 
   drawMarkers(xMin, xMax);
@@ -969,6 +1025,20 @@ function drawHud() {
   ctx.font = `600 ${Math.round(big * 0.45)}px system-ui, sans-serif`;
   const best = Math.max(save.best[game.levelId] || 0, game.distance);
   ctx.fillText(`Ennätys: ${best} m  ·  Vaihe ${game.stage + 1}`, W / 2, 16 + big);
+  // Edistyminen seuraavaan vaiheeseen
+  {
+    const pw = Math.min(220, W * 0.3);
+    const py = 22 + big * 1.5;
+    const frac = (game.distance % STAGE_LEN) / STAGE_LEN;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - pw / 2, py, pw, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = '#e07a10';
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - pw / 2, py, Math.max(6, pw * frac), 6, 3);
+    ctx.fill();
+  }
 
   // Polttoainemittari / akun varaus
   const x0 = 16;
@@ -1029,6 +1099,17 @@ function drawHud() {
       ctx.roundRect(x0 + 26, y0 + 2, (bw - 4) * f, bh - 4, 4);
       ctx.fill();
     }
+  }
+
+  // Matka seuraavaan kanisteriin / paristoon
+  const nextFuel = game.pickups.items.find((it) => it.type === 'fuel' && !it.taken && it.x > game.car.position.x);
+  if (nextFuel) {
+    const dd = Math.round(nextFuel.x - game.car.position.x);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.fillStyle = game.fuel < 0.25 ? '#ffd0c0' : '#fff';
+    ctx.fillText(`${isElectric() ? '🔋' : '⛽'} ${dd} m`, x0 + (isElectric() ? bw + 20 : bw + 24), y0 + 41);
   }
 
   // Kolikot
