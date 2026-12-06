@@ -58,6 +58,7 @@ function defaultSave() {
     level: 'maaseutu',
     color: 'red',
     muted: false,
+    engineSound: 'diesel',
     tips: {},
   };
 }
@@ -128,6 +129,16 @@ function renderGarage(root, save, handlers) {
   }
   show.append(colors);
   wrap.append(show);
+
+  // Moottorin ääni
+  const es = el('div', 'engine-sound');
+  es.append(el('small', null, 'Moottorin ääni'));
+  for (const [id, label] of [['diesel', '🛢 Diesel'], ['electric', '⚡ Sähkö']]) {
+    const b = el('button', 'seg' + ((save.engineSound || 'diesel') === id ? ' on' : ''), label);
+    b.onclick = () => handlers.onEngineSound(id);
+    es.append(b);
+  }
+  wrap.append(es);
 
   // Kentät
   wrap.append(el('h2', null, 'Kenttä'));

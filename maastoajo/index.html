@@ -59,6 +59,10 @@
     .swatch { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px #cfc6b2; padding: 0; }
     .swatch.on { box-shadow: 0 0 0 3px #2a2a2a; }
     @media (max-height: 480px) { #car-preview { height: 90px; } .colors { flex-direction: row; flex-wrap: wrap; width: 70px; } .swatch { width: 22px; height: 22px; } }
+    .engine-sound { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 6px; }
+    .engine-sound small { color: #6b5b4a; font-weight: 700; margin-right: 4px; }
+    .seg { border: 2px solid #cfc6b2; border-radius: 8px; background: #fff; padding: 4px 12px; font-weight: 700; }
+    .seg.on { background: #a8382c; border-color: #a8382c; color: #fff; }
     .levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .level-card {
       background: #fff; border: 2px solid #e2dccb; border-radius: 10px; padding: 8px;
@@ -102,7 +106,7 @@
 
     .result { text-align: center; }
     .result .big { font-size: 40px; font-weight: 800; margin: 6px 0; }
-    .result .g-actions { justify-content: center; }
+    .result .g-actions { justify-content: center; flex-wrap: wrap; }
 
     @media (max-width: 640px) {
       .levels { grid-template-columns: repeat(2, 1fr); }
@@ -182,11 +186,11 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/planck@1.4.2/dist/planck.min.js"></script>
-  <script src="terrain.js?v=9"></script>
-  <script src="vehicle.js?v=9"></script>
-  <script src="pickups.js?v=9"></script>
-  <script src="shop.js?v=9"></script>
-  <script src="audio.js?v=9"></script>
-  <script src="game.js?v=9"></script>
+  <script src="terrain.js?v=10"></script>
+  <script src="vehicle.js?v=10"></script>
+  <script src="pickups.js?v=10"></script>
+  <script src="shop.js?v=10"></script>
+  <script src="audio.js?v=10"></script>
+  <script src="game.js?v=10"></script>
 </body>
 </html>

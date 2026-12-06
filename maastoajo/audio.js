@@ -24,6 +24,16 @@ class Sound {
     this.shiftT = 0;
     this.lastT = 0;
     this.started = false;
+    this.mode = 'diesel'; // 'diesel' | 'electric'
+    this.eSpeed = 0;
+  }
+
+  setMode(mode) {
+    this.mode = mode === 'electric' ? 'electric' : 'diesel';
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.mode === 'electric') this.engineGain.gain.setTargetAtTime(0, t, 0.05);
+    else this.eGain.gain.setTargetAtTime(0, t, 0.05);
   }
 
   // Selaimet sallivat äänen vasta käyttäjän toiminnon jälkeen.
@@ -149,6 +159,92 @@ class Sound {
     this.winchOsc.connect(wf).connect(wAm).connect(this.winchGain).connect(this.master);
     this.winchOsc.start();
     wLfo.start();
+
+    this.buildElectric(loop);
+  }
+
+  // --- Sähkömoottori ---
+  // Moottorin magneettinen vinkuna (taajuus seuraa kierroksia), alennusvaihteen
+  // hammasrattaiden laulu, voimansiirron jyrinä, invertterin kytkentävinkuna ja suhina.
+  buildElectric(loop) {
+    const ctx = this.ctx;
+    this.eGain = ctx.createGain();
+    this.eGain.gain.value = 0;
+    this.eGain.connect(this.master);
+    const osc = (type, gain) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      o.connect(g).connect(this.eGain);
+      o.start();
+      return { o, g };
+    };
+    this.eMotor = osc('triangle', 0);
+    this.eMotor2 = osc('sine', 0); // 2. harmoninen
+    this.eMotor3 = osc('sine', 0); // napaluvun mukainen ylä-ääni
+    this.eGear = osc('sine', 0); // hammasrattaiden ryntö
+    // Invertterin PWM-vinkuna: korkea ääni, hieman huojuva
+    this.eInv = ctx.createOscillator();
+    this.eInv.type = 'square';
+    const invHp = ctx.createBiquadFilter();
+    invHp.type = 'highpass';
+    invHp.frequency.value = 2500;
+    this.eInvGain = ctx.createGain();
+    this.eInvGain.gain.value = 0;
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 7;
+    const vibDepth = ctx.createGain();
+    vibDepth.gain.value = 25;
+    vib.connect(vibDepth).connect(this.eInv.frequency);
+    this.eInv.connect(invHp).connect(this.eInvGain).connect(this.eGain);
+    this.eInv.start();
+    vib.start();
+    // Invertterin suhina
+    const hiss = ctx.createBiquadFilter();
+    hiss.type = 'highpass';
+    hiss.frequency.value = 6000;
+    this.eHiss = ctx.createGain();
+    this.eHiss.gain.value = 0;
+    loop(this.noise).connect(hiss).connect(this.eHiss).connect(this.eGain);
+    // Voimansiirron jyrinä (vetoakselit, tasauspyörästöt)
+    this.eRumbleF = ctx.createBiquadFilter();
+    this.eRumbleF.type = 'lowpass';
+    this.eRumbleF.frequency.value = 150;
+    this.eRumble = ctx.createGain();
+    this.eRumble.gain.value = 0;
+    loop(this.brown).connect(this.eRumbleF).connect(this.eRumble).connect(this.eGain);
+  }
+
+  electric(speed, throttle, running, low) {
+    const t = this.ctx.currentTime;
+    const dt = Math.min(0.1, Math.max(0, t - this.lastT));
+    this.lastT = t;
+    this.engineGain.gain.setTargetAtTime(0, t, 0.05);
+    // Moottorin kierrokset seuraavat pyöriä suoraan (yksi välitys, 4L kertoo)
+    const target = running ? Math.min(1.1, speed * (low ? 1.6 : 1)) : 0;
+    this.eSpeed += (target - this.eSpeed) * Math.min(1, 8 * dt);
+    const v = this.eSpeed;
+    const load = running ? throttle : 0;
+    const fm = 60 + v * 1700;
+    this.eMotor.o.frequency.setTargetAtTime(fm, t, 0.03);
+    this.eMotor2.o.frequency.setTargetAtTime(fm * 2, t, 0.03);
+    this.eMotor3.o.frequency.setTargetAtTime(fm * 3.5, t, 0.03);
+    this.eGear.o.frequency.setTargetAtTime(fm * 0.41, t, 0.03);
+    const spin = Math.min(1, v * 4); // vinkuna kuuluu vasta liikkeellä
+    this.eMotor.g.gain.setTargetAtTime(spin * (0.025 + load * 0.06), t, 0.05);
+    this.eMotor2.g.gain.setTargetAtTime(spin * (0.01 + load * 0.025), t, 0.05);
+    this.eMotor3.g.gain.setTargetAtTime(spin * load * 0.008, t, 0.05);
+    this.eGear.g.gain.setTargetAtTime(spin * (0.03 + v * 0.05 + load * 0.03), t, 0.05);
+    // Invertteri: matalilla nopeuksilla portaittain nouseva "laulu", sitten tasainen
+    const step = Math.min(4, Math.floor(v * 12));
+    const fInv = v < 0.33 ? 2600 * Math.pow(1.122, step) : 4200 + v * 600;
+    this.eInv.frequency.setTargetAtTime(fInv, t, 0.02);
+    this.eInvGain.gain.setTargetAtTime(running ? 0.004 + load * 0.012 : 0, t, 0.05);
+    this.eHiss.gain.setTargetAtTime(running ? 0.012 + load * 0.03 : 0, t, 0.08);
+    this.eRumble.gain.setTargetAtTime(Math.min(1, v * 1.5) * (0.12 + load * 0.1), t, 0.08);
+    this.eRumbleF.frequency.setTargetAtTime(90 + v * 350, t, 0.1);
+    this.eGain.gain.setTargetAtTime(this.started && this.ctx ? 1 : 0, t, 0.1);
   }
 
   setMuted(m) {
@@ -162,6 +258,14 @@ class Sound {
     this.rpm = IDLE_RPM;
     this.gear = 0;
     this.started = true;
+    this.eSpeed = 0;
+    if (this.mode === 'electric') {
+      // Kontaktorin naksahdus ja invertterin käynnistysvinkaisu
+      this.thump(0.12, 400);
+      this.beep(1800, 0.35, 'sine', 0.03, 0.12, 3600);
+      this.beep(2400, 0.15, 'sine', 0.025, 0.5);
+      return;
+    }
     for (let i = 0; i < 6; i++) {
       this.thump(0.18, 180, i * 0.11);
     }
@@ -171,6 +275,8 @@ class Sound {
   // speed 0..1 (pyörien nopeus suhteessa huippunopeuteen), throttle 0..1
   engine(speed, throttle, running, low) {
     if (!this.ctx) return;
+    if (this.mode === 'electric') return this.electric(speed, throttle, running, low);
+    this.eGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
     const t = this.ctx.currentTime;
     const dt = Math.min(0.1, Math.max(0, t - this.lastT));
     this.lastT = t;
@@ -309,6 +415,13 @@ class Sound {
 
   // Moottori sammuu (polttoaine loppu): yskähdyksiä
   sputter() {
+    if (this.mode === 'electric') {
+      // Akku tyhjä: invertteri sammuu laskevalla vinkunalla
+      this.beep(3000, 0.9, 'sine', 0.04, 0, 400);
+      this.beep(880, 0.15, 'square', 0.04, 0.9);
+      this.beep(660, 0.25, 'square', 0.04, 1.05);
+      return;
+    }
     for (let i = 0; i < 4; i++) this.thump(0.15, 60 + i * 10, i * 0.22 + Math.random() * 0.08);
   }
 

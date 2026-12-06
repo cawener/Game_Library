@@ -19,6 +19,7 @@ let ppm = 40; // nykyinen (zoomattu)
 const save = loadSave();
 const sound = new Sound();
 sound.muted = save.muted;
+sound.setMode(save.engineSound);
 
 const game = {
   state: 'menu', // menu | playing | paused | crashed | over
@@ -174,6 +175,13 @@ function toggleLow() {
   sound.click();
 }
 
+function setEngineSound(id) {
+  sound.unlock();
+  save.engineSound = id;
+  sound.setMode(id);
+  writeSave(save);
+}
+
 function toggleMute() {
   save.muted = !save.muted;
   sound.setMuted(save.muted);
@@ -282,6 +290,12 @@ function showMenu() {
       showMenu();
     },
     onHelp: showHelp,
+    onEngineSound: (id) => {
+      setEngineSound(id);
+      // Esikuuntelu: lyhyt käynnistys
+      sound.start();
+      showMenu();
+    },
     onColor: (id) => {
       save.color = id;
       writeSave(save);
@@ -341,7 +355,14 @@ function togglePause() {
     };
     const mute = el('button', 'ghost', save.muted ? '🔇 Äänet pois' : '🔊 Äänet päällä');
     mute.onclick = toggleMute;
-    actions.append(quit, help, mute, cont);
+    const es = el('button', 'ghost', save.engineSound === 'electric' ? 'Moottori: ⚡ Sähkö' : 'Moottori: 🛢 Diesel');
+    es.title = 'Moottorin ääni';
+    es.onclick = () => {
+      setEngineSound(save.engineSound === 'electric' ? 'diesel' : 'electric');
+      game.state = 'playing';
+      togglePause();
+    };
+    actions.append(quit, help, mute, es, cont);
     box.append(actions);
     panel.append(box);
     overlay.classList.remove('hidden');
