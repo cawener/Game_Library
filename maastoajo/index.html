@@ -52,6 +52,13 @@
       background: radial-gradient(circle, #ffd84a 55%, #c8981a 60%);
     }
 
+    .showroom { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+    #car-preview { flex: 1; height: 120px; min-width: 0; }
+    .colors { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+    .colors small { color: #6b5b4a; font-weight: 700; }
+    .swatch { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px #cfc6b2; padding: 0; }
+    .swatch.on { box-shadow: 0 0 0 3px #2a2a2a; }
+    @media (max-height: 480px) { #car-preview { height: 90px; } .colors { flex-direction: row; flex-wrap: wrap; width: 70px; } .swatch { width: 22px; height: 22px; } }
     .levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .level-card {
       background: #fff; border: 2px solid #e2dccb; border-radius: 10px; padding: 8px;
@@ -168,11 +175,11 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/planck@1.4.2/dist/planck.min.js"></script>
-  <script src="terrain.js?v=4"></script>
-  <script src="vehicle.js?v=4"></script>
-  <script src="pickups.js?v=4"></script>
-  <script src="shop.js?v=4"></script>
-  <script src="audio.js?v=4"></script>
-  <script src="game.js?v=4"></script>
+  <script src="terrain.js?v=6"></script>
+  <script src="vehicle.js?v=6"></script>
+  <script src="pickups.js?v=6"></script>
+  <script src="shop.js?v=6"></script>
+  <script src="audio.js?v=6"></script>
+  <script src="game.js?v=6"></script>
 </body>
 </html>

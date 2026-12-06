@@ -49,6 +49,7 @@ function defaultSave() {
     unlocked: { maaseutu: true },
     best: {},
     level: 'maaseutu',
+    color: 'red',
     muted: false,
     tips: {},
   };
@@ -104,6 +105,22 @@ function renderGarage(root, save, handlers) {
   const head = el('div', 'g-head');
   head.append(el('h1', null, 'Maastoajo'), coinLabel(save.coins));
   wrap.append(head);
+
+  // Auton esikatselu ja värivalinta
+  const show = el('div', 'showroom');
+  show.append(el('canvas', null));
+  show.firstChild.id = 'car-preview';
+  const colors = el('div', 'colors');
+  colors.append(el('small', null, 'Väri'));
+  for (const [id, c] of Object.entries(BODY_COLORS)) {
+    const sw = el('button', 'swatch' + ((save.color || 'red') === id ? ' on' : ''));
+    sw.style.background = c.c[0];
+    sw.title = c.name;
+    sw.onclick = () => handlers.onColor(id);
+    colors.append(sw);
+  }
+  show.append(colors);
+  wrap.append(show);
 
   // Kentät
   wrap.append(el('h2', null, 'Kenttä'));

@@ -174,7 +174,7 @@ function toggleMute() {
 function buildWorld(levelId) {
   game.levelId = levelId;
   const level = LEVELS[levelId];
-  const cfg = buildVehicleConfig(save.upgrades);
+  const cfg = buildVehicleConfig(save.upgrades, save.color);
   game.cfg = cfg;
   const seed = (Math.random() * 2 ** 31) | 0;
   game.world = new planck.World({ gravity: planck.Vec2(0, -10) });
@@ -262,6 +262,12 @@ function showMenu() {
       showMenu();
     },
     onHelp: showHelp,
+    onColor: (id) => {
+      save.color = id;
+      writeSave(save);
+      buildWorld(save.level);
+      showMenu();
+    },
     onMute: () => {
       sound.unlock();
       toggleMute();
@@ -571,7 +577,38 @@ function toScreen(x, y) {
   return [W * ANCHOR_X + (x - game.camX) * ppm, H * ANCHOR_Y - (y - game.camY) * ppm];
 }
 
+// Auton esikatselu tallissa.
+function drawPreview() {
+  const pc = document.getElementById('car-preview');
+  if (!pc || !game.car) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = pc.clientWidth;
+  const ch = pc.clientHeight;
+  if (pc.width !== Math.round(cw * dpr)) {
+    pc.width = Math.round(cw * dpr);
+    pc.height = Math.round(ch * dpr);
+  }
+  const g = pc.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, cw, ch);
+  const s = Math.min(cw / 4.6, ch / 2.6);
+  const car = game.car;
+  const c = car.lerped(0, game.alpha);
+  g.fillStyle = 'rgba(0,0,0,0.15)';
+  g.beginPath();
+  g.ellipse(cw / 2, ch - 10, s * 2.3, 5, 0, 0, Math.PI * 2);
+  g.fill();
+  g.save();
+  g.translate(cw / 2, ch - 10);
+  g.scale(s, -s);
+  // Kori aina vaakatasossa ja maanpinnan päällä.
+  g.translate(-c.x, -(c.y - 0.845 - (car.cfg.wheelRadius - TIRE_SIZES[0].r)));
+  car.draw(g, game.alpha);
+  g.restore();
+}
+
 function render() {
+  if (game.state === 'menu') drawPreview();
   const { terrain, car, camX, camY } = game;
   terrain.drawBackground(ctx, W, H, camX, camY, ppm);
 
