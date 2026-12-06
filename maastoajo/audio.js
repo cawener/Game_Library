@@ -232,16 +232,17 @@ class Sound {
     this.eMotor3.o.frequency.setTargetAtTime(fm * 3.5, t, 0.03);
     this.eGear.o.frequency.setTargetAtTime(fm * 0.41, t, 0.03);
     const spin = Math.min(1, v * 4); // vinkuna kuuluu vasta liikkeellä
-    this.eMotor.g.gain.setTargetAtTime(spin * (0.025 + load * 0.06), t, 0.05);
-    this.eMotor2.g.gain.setTargetAtTime(spin * (0.01 + load * 0.025), t, 0.05);
-    this.eMotor3.g.gain.setTargetAtTime(spin * load * 0.008, t, 0.05);
-    this.eGear.g.gain.setTargetAtTime(spin * (0.03 + v * 0.05 + load * 0.03), t, 0.05);
+    this.eMotor.g.gain.setTargetAtTime(spin * (0.008 + load * 0.018), t, 0.05);
+    this.eMotor2.g.gain.setTargetAtTime(spin * (0.003 + load * 0.007), t, 0.05);
+    this.eMotor3.g.gain.setTargetAtTime(spin * load * 0.002, t, 0.05);
+    this.eGear.g.gain.setTargetAtTime(spin * (0.015 + v * 0.025 + load * 0.012), t, 0.05);
     // Invertteri: matalilla nopeuksilla portaittain nouseva "laulu", sitten tasainen
     const step = Math.min(4, Math.floor(v * 12));
     const fInv = v < 0.33 ? 2600 * Math.pow(1.122, step) : 4200 + v * 600;
     this.eInv.frequency.setTargetAtTime(fInv, t, 0.02);
-    this.eInvGain.gain.setTargetAtTime(running ? 0.004 + load * 0.012 : 0, t, 0.05);
-    this.eHiss.gain.setTargetAtTime(running ? 0.012 + load * 0.03 : 0, t, 0.08);
+    // Tyhjäkäynnillä vain aavistus invertterin huminaa
+    this.eInvGain.gain.setTargetAtTime(running ? 0.0003 + spin * (0.0006 + load * 0.002) : 0, t, 0.05);
+    this.eHiss.gain.setTargetAtTime(running ? 0.0012 + spin * load * 0.004 : 0, t, 0.08);
     this.eRumble.gain.setTargetAtTime(Math.min(1, v * 1.5) * (0.12 + load * 0.1), t, 0.08);
     this.eRumbleF.frequency.setTargetAtTime(90 + v * 350, t, 0.1);
     this.eGain.gain.setTargetAtTime(this.started && this.ctx ? 1 : 0, t, 0.1);
