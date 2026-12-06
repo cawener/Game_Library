@@ -1,6 +1,7 @@
 // vehicle.js — Toyota Land Cruiser BJ40 (hardtop): fysiikka ja piirto.
 // Paikalliset koordinaatit metreinä, y ylöspäin, keula +x-suuntaan.
-// Mitat: akseliväli 2,29 m, pituus ~3,9 m, korkeus ~1,95 m.
+// Mitat (BJ40 hardtop): akseliväli 2285 mm, pituus ~3870 mm, korkeus ~1950 mm,
+// etuylitys 705 mm, takaylitys 880 mm. Origo akselien puolivälissä.
 
 'use strict';
 
@@ -11,8 +12,8 @@ const TIRE_SIZES = [
 ];
 
 const VEHICLE_BASE = {
-  rearWheelX: -1.14,
-  frontWheelX: 1.15,
+  rearWheelX: -1.1425,
+  frontWheelX: 1.1425,
   wheelY: -0.45, // pyörän napa suhteessa koriin levossa
   wheelDensity: 1.2,
   reverseSpeed: 6,
@@ -47,6 +48,16 @@ function buildVehicleConfig(up) {
   };
 }
 
+// Korin mittapisteet (x). Maanpinta on levossa n. y = -0,85.
+const BJ40 = {
+  bumper: 1.86, // etupuskurin kärki (1,1425 + 0,705 + puskuri)
+  nose: 1.76, // lokasuojan etureuna
+  cowl: 0.72, // oven etureuna / tuulilasin juuri
+  wsTop: 0.66, // tuulilasin yläreuna
+  bPillar: -0.36, // oven takareuna
+  rear: -2.02, // korin takapää (takaylitys 880 mm)
+};
+
 const V2 = (p) => planck.Vec2(p[0], p[1]);
 
 class Vehicle {
@@ -62,19 +73,31 @@ class Vehicle {
     const part = (pts, density, friction, userData) =>
       this.chassis.createFixture(new planck.Polygon(pts.map(V2)), { density, friction, userData });
     // Alakori (painava -> matala painopiste)
-    part([[-1.95, -0.3], [1.84, -0.3], [1.86, 0.3], [-1.95, 0.3]], 2.5, 0.4, 'chassis');
+    part([[-2.02, -0.3], [1.76, -0.3], [1.76, 0.3], [-2.02, 0.3]], 1.8, 0.4, 'chassis');
+    // Raskas tikasrunko alhaalla -> matalampi painopiste
+    part([[-1.6, -0.42], [1.6, -0.42], [1.6, -0.3], [-1.6, -0.3]], 7, 0.4, 'chassis');
     // Hardtop (osuminen maahan kallistuneena = kaatuminen)
-    part([[-1.95, 0.3], [0.42, 0.3], [0.38, 1.08], [-1.85, 1.11]], 0.4, 0.4, 'cabin');
-    // Puskuri ja vararengas
-    part([[1.72, -0.44], [1.98, -0.44], [1.98, -0.24], [1.72, -0.24]], 1, 0.3, 'chassis');
-    part([[-2.18, -0.05], [-1.95, -0.05], [-1.95, 0.75], [-2.18, 0.75]], 0.5, 0.6, 'chassis');
+    part([[-2.02, 0.3], [0.72, 0.3], [0.66, 1.08], [-1.9, 1.11]], 0.4, 0.4, 'cabin');
+    // Puskurit
+    part([[1.6, -0.42], [1.86, -0.42], [1.86, -0.24], [1.6, -0.24]], 1, 0.3, 'chassis');
+    part([[-2.1, -0.42], [-1.94, -0.42], [-1.94, -0.26], [-2.1, -0.26]], 0.5, 0.3, 'chassis');
+
+    // Jousen painuma auton painon alla. Pyörät asennetaan sen verran alemmas
+    // (ja kori ylemmäs), että levossa kori on oikealla korkeudella.
+    const wheelMass = cfg.wheelDensity * Math.PI * cfg.wheelRadius ** 2;
+    const chassisMass = this.chassis.getMass();
+    const effMass = 1 / (1 / chassisMass + 1 / wheelMass);
+    const k = effMass * (2 * Math.PI * cfg.suspensionHz) ** 2;
+    const sag = (chassisMass * 10) / 2 / k;
+    y += sag;
+    this.chassis.setPosition(planck.Vec2(x, y));
 
     this.wheels = [];
     this.joints = [];
     for (const wx of [cfg.rearWheelX, cfg.frontWheelX]) {
       const wheel = world.createBody({
         type: 'dynamic',
-        position: planck.Vec2(x + wx, y + cfg.wheelY),
+        position: planck.Vec2(x + wx, y + cfg.wheelY - sag),
         angularDamping: 0.05,
       });
       wheel.createFixture(new planck.Circle(cfg.wheelRadius), {
@@ -221,7 +244,7 @@ class Vehicle {
     // Vinssi vetää puskurista kohti puuta.
     this.winchTarget = null;
     if (input.winch && cfg.hasWinch) {
-      const hook = this.chassis.getWorldPoint(planck.Vec2(1.95, -0.3));
+      const hook = this.chassis.getWorldPoint(planck.Vec2(1.88, -0.33));
       const dx = input.winch.x - hook.x;
       const dy = input.winch.y - hook.y;
       const dist = Math.hypot(dx, dy);
@@ -256,8 +279,8 @@ class Vehicle {
 
     // Vinssivaijeri
     if (this.winchTarget) {
-      const hx = c.x + 1.95 * cos + 0.3 * sin;
-      const hy = c.y + 1.95 * sin - 0.3 * cos;
+      const hx = c.x + 1.88 * cos + 0.33 * sin;
+      const hy = c.y + 1.88 * sin - 0.33 * cos;
       ctx.strokeStyle = '#222';
       ctx.lineWidth = 0.04;
       ctx.beginPath();
@@ -295,8 +318,8 @@ class Vehicle {
   archGeometry() {
     const c = this.cfg;
     return [
-      [c.rearWheelX, -0.42, 0.5],
-      [c.frontWheelX, -0.4, 0.54],
+      [c.rearWheelX, -0.42, 0.48],
+      [c.frontWheelX, -0.42, 0.48],
     ];
   }
 
@@ -344,41 +367,51 @@ class Vehicle {
       ctx.fillStyle = color;
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     };
+    const line = (pts, color, width) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    };
     const [rear, front] = this.archGeometry();
+    const B = BJ40; // mittapisteet
 
-    // Puskurit
-    box(1.72, -0.44, 1.98, -0.24, '#2b2b2b');
-    box(1.74, -0.31, 1.98, -0.28, '#6a6a6a');
-    box(-2.04, -0.44, -1.86, -0.26, '#2b2b2b');
+    // Puskurit: suora palkki edessä, kulmapuskurit takana
+    box(1.6, -0.42, B.bumper, -0.24, '#262626');
+    box(1.62, -0.31, B.bumper, -0.29, '#5c5c5c');
+    box(-2.1, -0.42, -1.94, -0.26, '#262626');
 
-    // Vararengas takaovessa
-    ctx.fillStyle = '#1c1c1c';
-    ctx.beginPath();
-    ctx.roundRect(-2.18, -0.05, 0.24, 0.8, 0.08);
-    ctx.fill();
-    box(-2.15, 0.31, -1.96, 0.39, '#d8d3c4');
+    // Vinssi etupuskurissa
+    if (cfg.hasWinch) {
+      box(1.68, -0.24, 1.86, -0.1, '#3d3d3d');
+      box(1.7, -0.21, 1.84, -0.13, '#8a8a8a');
+      box(B.bumper - 0.02, -0.36, B.bumper + 0.06, -0.3, '#d0a020');
+    }
 
-    // Alakori: lava, ovi ja etulokasuojat yhtenä siluettina pyöränaukkoineen.
-    const archPath = ([cx, cy, r], first) => {
+    // Alakori: lava, ovi ja etulokasuoja yhtenä siluettina pyöränaukkoineen
+    const archPath = ([cx, cy, r]) => {
       const a0 = Math.asin(Math.min(1, (-0.3 - cy) / r));
-      if (first) ctx.moveTo(cx - r * Math.cos(a0), -0.3);
-      else ctx.lineTo(cx - r * Math.cos(a0), -0.3);
+      ctx.lineTo(cx - r * Math.cos(a0), -0.3);
       ctx.arc(cx, cy, r, Math.PI - a0, a0, true);
     };
     ctx.beginPath();
-    ctx.moveTo(-1.95, -0.3);
-    archPath(rear, false);
-    archPath(front, false);
-    ctx.lineTo(1.8, -0.3);
-    ctx.lineTo(1.84, 0.02);
-    ctx.quadraticCurveTo(1.87, 0.31, 1.6, 0.32);
-    ctx.lineTo(0.42, 0.31);
-    ctx.lineTo(-1.95, 0.31);
+    ctx.moveTo(B.rear, 0.31);
+    ctx.lineTo(B.rear, -0.2);
+    ctx.quadraticCurveTo(B.rear, -0.3, B.rear + 0.1, -0.3);
+    archPath(rear);
+    archPath(front);
+    // Etulokasuojan tylppä keula: pystysuora etureuna, pyöristetty yläkulma
+    ctx.lineTo(1.66, -0.3);
+    ctx.quadraticCurveTo(B.nose, -0.28, B.nose, -0.12);
+    ctx.lineTo(B.nose, 0.04);
+    ctx.bezierCurveTo(B.nose, 0.2, B.nose - 0.1, 0.31, B.nose - 0.3, 0.31);
+    ctx.lineTo(B.rear, 0.31);
     ctx.closePath();
     ctx.fillStyle = cfg.bodyColor;
     ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 0.03;
+    ctx.lineWidth = 0.028;
     ctx.lineJoin = 'round';
     ctx.stroke();
 
@@ -392,146 +425,107 @@ class Vehicle {
       ctx.fill();
     }
 
-    // Hardtop vyötärölinjan yläpuolella
-    const top = [
-      [-1.95, 0.31],
-      [0.4, 0.31],
-      [0.36, 0.98],
-      [0.42, 1.02],
-      [0.38, 1.09],
-      [-1.8, 1.11],
-      [-1.93, 1.05],
-      [-1.96, 0.95],
-    ];
+    // Valkoinen hardtop: lippa tuulilasin yllä, pyöristetty takakulma
     ctx.fillStyle = cfg.roofColor;
-    poly(top);
+    ctx.beginPath();
+    ctx.moveTo(B.rear, 0.31);
+    ctx.lineTo(B.cowl - 0.02, 0.31);
+    ctx.lineTo(B.wsTop, 0.97);
+    ctx.lineTo(B.wsTop + 0.07, 1.0);
+    ctx.lineTo(B.wsTop + 0.03, 1.08);
+    ctx.lineTo(B.rear + 0.14, 1.11);
+    ctx.quadraticCurveTo(B.rear, 1.11, B.rear, 0.97);
+    ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,0.5)';
     ctx.stroke();
-    // Vesikouru
-    ctx.strokeStyle = cfg.roofShade;
-    ctx.lineWidth = 0.025;
-    ctx.beginPath();
-    ctx.moveTo(0.37, 0.95);
-    ctx.lineTo(-1.94, 0.95);
-    ctx.stroke();
+    line([[B.wsTop, 0.95], [B.rear + 0.02, 0.95]], cfg.roofShade, 0.025); // vesikouru
 
     // Ikkunat
-    const glass = ctx.createLinearGradient(0, 0.88, 0, 0.4);
+    const glass = ctx.createLinearGradient(0, 0.88, 0, 0.38);
     glass.addColorStop(0, '#d7ebf2');
     glass.addColorStop(1, '#7ea9bd');
     ctx.fillStyle = glass;
-    poly([[-0.5, 0.4], [0.31, 0.4], [0.28, 0.88], [-0.5, 0.88]]); // oven ikkuna
-    ctx.fill();
+    poly([[B.bPillar + 0.06, 0.39], [B.cowl - 0.1, 0.39], [B.wsTop - 0.06, 0.88], [B.bPillar + 0.06, 0.88]]);
+    ctx.fill(); // oven ikkuna + tuuletusikkuna
     ctx.beginPath();
-    ctx.roundRect(-1.45, 0.41, 0.76, 0.46, 0.04); // liukuikkuna
+    ctx.roundRect(-1.52, 0.4, 1.04, 0.47, 0.04); // liukuikkunat
     ctx.fill();
     ctx.beginPath(); // kiertävä takakulmaikkuna
-    ctx.moveTo(-1.57, 0.41);
-    ctx.lineTo(-1.57, 0.87);
-    ctx.lineTo(-1.8, 0.87);
-    ctx.quadraticCurveTo(-1.9, 0.87, -1.9, 0.76);
-    ctx.lineTo(-1.9, 0.41);
+    ctx.moveTo(-1.62, 0.4);
+    ctx.lineTo(-1.62, 0.87);
+    ctx.lineTo(B.rear + 0.16, 0.87);
+    ctx.quadraticCurveTo(B.rear + 0.05, 0.87, B.rear + 0.05, 0.76);
+    ctx.lineTo(B.rear + 0.05, 0.4);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'; // heijastus
-    poly([[-1.82, 0.84], [-1.74, 0.84], [-1.86, 0.5], [-1.89, 0.6]]);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; // heijastukset
+    poly([[B.rear + 0.2, 0.85], [B.rear + 0.28, 0.85], [B.rear + 0.14, 0.48], [B.rear + 0.08, 0.58]]);
+    ctx.fill();
+    poly([[-1.3, 0.86], [-1.2, 0.86], [-1.36, 0.42], [-1.46, 0.42]]);
     ctx.fill();
 
     // Kuski
+    const dx = B.cowl - 0.6;
     ctx.fillStyle = '#2f3b46';
     ctx.beginPath();
-    ctx.ellipse(-0.2, 0.45, 0.18, 0.12, 0, 0, Math.PI * 2);
+    ctx.ellipse(dx - 0.02, 0.44, 0.18, 0.12, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#e2b48c';
     ctx.beginPath();
-    ctx.arc(-0.17, 0.66, 0.11, 0, Math.PI * 2);
+    ctx.arc(dx, 0.65, 0.105, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#3b5d34';
     ctx.beginPath();
-    ctx.arc(-0.17, 0.7, 0.115, 0, Math.PI);
+    ctx.arc(dx, 0.69, 0.11, 0, Math.PI);
     ctx.fill();
-    box(-0.17, 0.69, 0.0, 0.72, '#3b5d34');
-    ctx.strokeStyle = '#222'; // ratti
-    ctx.lineWidth = 0.035;
-    ctx.beginPath();
-    ctx.moveTo(0.08, 0.44);
-    ctx.lineTo(0.2, 0.6);
-    ctx.stroke();
+    box(dx, 0.68, dx + 0.17, 0.71, '#3b5d34');
+    line([[dx + 0.3, 0.44], [dx + 0.42, 0.6]], '#222', 0.035); // ratti
 
-    // Ikkunapuitteet
-    ctx.strokeStyle = cfg.roofShade;
-    ctx.lineWidth = 0.03;
-    ctx.beginPath();
-    ctx.moveTo(0.1, 0.4); // tuuletusikkunan pystypuite
-    ctx.lineTo(0.09, 0.88);
-    ctx.moveTo(-1.07, 0.41); // liukuikkunan puite
-    ctx.lineTo(-1.07, 0.87);
-    ctx.moveTo(-0.6, 0.31); // B-pilari
-    ctx.lineTo(-0.6, 0.95);
-    ctx.stroke();
+    // Puitteet: tuuletusikkunan vino puite, liukuikkunan puite, B-pilari
+    line([[B.cowl - 0.32, 0.39], [B.cowl - 0.24, 0.88]], cfg.roofShade, 0.03);
+    line([[-1.0, 0.4], [-1.0, 0.87]], cfg.roofShade, 0.03);
+    line([[-1.57, 0.31], [-1.57, 0.95]], cfg.roofShade, 0.03);
 
-    // Tuulilasin kehys (korin väri)
-    ctx.strokeStyle = cfg.bodyColor;
-    ctx.lineWidth = 0.08;
+    // Pystysuora tuulilasin kehys korin värissä
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0.42, 0.33);
-    ctx.lineTo(0.36, 0.97);
-    ctx.stroke();
-
-    // Saumat: ovi, konepelti
-    ctx.strokeStyle = cfg.bodyShade;
-    ctx.lineWidth = 0.022;
+    line([[B.cowl - 0.01, 0.33], [B.wsTop + 0.01, 0.97]], cfg.bodyColor, 0.075);
     ctx.lineCap = 'butt';
-    ctx.beginPath();
-    ctx.moveTo(-0.6, -0.28);
-    ctx.lineTo(-0.6, 0.31);
-    ctx.moveTo(0.44, 0.31);
-    ctx.lineTo(0.44, -0.28);
-    ctx.lineTo(-0.6, -0.28);
-    ctx.moveTo(0.48, 0.27);
-    ctx.lineTo(1.62, 0.27);
-    ctx.stroke();
+
+    // Saumat: ovi, lokasuojan ja konepellin raja
+    line([[B.bPillar, 0.31], [B.bPillar, -0.27], [B.cowl, -0.27], [B.cowl, 0.31]], cfg.bodyShade, 0.022);
+    line([[B.cowl + 0.04, 0.275], [B.nose - 0.3, 0.275]], cfg.bodyShade, 0.02);
+    line([[B.rear + 0.04, 0.02], [B.bPillar - 0.04, 0.02]], 'rgba(0,0,0,0.12)', 0.03); // lavan prässi
 
     // Saranat, kahva, tuuletusritilä
-    box(0.42, 0.12, 0.48, 0.21, '#777');
-    box(0.42, -0.16, 0.48, -0.07, '#777');
-    box(-0.52, 0.16, -0.36, 0.2, '#cfcfcf');
-    box(0.56, 0.02, 0.8, 0.2, cfg.bodyShade);
+    box(B.cowl + 0.01, 0.12, B.cowl + 0.06, 0.21, '#777');
+    box(B.cowl + 0.01, -0.16, B.cowl + 0.06, -0.07, '#777');
+    box(B.bPillar + 0.08, 0.16, B.bPillar + 0.22, 0.2, '#cfcfcf');
+    box(B.cowl + 0.1, 0.02, B.cowl + 0.3, 0.19, cfg.bodyShade);
     ctx.fillStyle = '#3a1410';
-    for (let k = 0; k < 3; k++) ctx.fillRect(0.58, 0.05 + k * 0.05, 0.2, 0.022);
+    for (let k = 0; k < 3; k++) ctx.fillRect(B.cowl + 0.12, 0.05 + k * 0.05, 0.16, 0.022);
 
     // Merkki, sivuvilkku, polttoainekorkki, takavalo
-    box(0.95, 0.12, 1.25, 0.15, '#d9d9d9');
-    box(1.58, 0.08, 1.68, 0.13, '#f0a020');
+    box(1.12, 0.1, 1.38, 0.13, '#d9d9d9');
+    box(1.5, 0.05, 1.58, 0.1, '#f0a020');
     ctx.fillStyle = '#5a1a14';
     ctx.beginPath();
-    ctx.arc(-1.55, 0.08, 0.055, 0, Math.PI * 2);
+    ctx.arc(-1.8, 0.12, 0.05, 0, Math.PI * 2);
     ctx.fill();
-    box(-1.98, -0.05, -1.93, 0.18, '#d0201a');
+    box(B.rear - 0.03, -0.12, B.rear + 0.03, 0.1, '#d0201a');
 
-    // Ajovalo ja säleikön reuna
-    box(1.83, -0.22, 1.88, 0.27, '#3a3a3a');
-    ctx.fillStyle = '#c8c8c8';
+    // Pyöreä ajovalo kurkistaa lokasuojan edestä, vilkku sen alla
+    ctx.fillStyle = '#bdbdbd';
     ctx.beginPath();
-    ctx.ellipse(1.88, 0.14, 0.05, 0.11, 0, 0, Math.PI * 2);
+    ctx.ellipse(B.nose - 0.03, 0.16, 0.05, 0.11, 0, -Math.PI / 2, Math.PI / 2);
     ctx.fill();
-    ctx.fillStyle = '#fff4c0';
-    ctx.beginPath();
-    ctx.ellipse(1.91, 0.14, 0.025, 0.085, 0, 0, Math.PI * 2);
-    ctx.fill();
+    box(B.nose - 0.02, -0.1, B.nose + 0.03, -0.03, '#f0a020');
 
-    // Lokasuojapeili
-    ctx.strokeStyle = '#333';
-    ctx.lineWidth = 0.025;
-    ctx.beginPath();
-    ctx.moveTo(1.42, 0.32);
-    ctx.lineTo(1.46, 0.5);
-    ctx.stroke();
+    // Peili oven etukulmassa
+    line([[B.cowl - 0.04, 0.5], [B.cowl + 0.08, 0.6]], '#333', 0.025);
     ctx.fillStyle = '#222';
     ctx.beginPath();
-    ctx.ellipse(1.47, 0.53, 0.035, 0.05, 0, 0, Math.PI * 2);
+    ctx.ellipse(B.cowl + 0.1, 0.64, 0.04, 0.07, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -560,31 +554,35 @@ class Vehicle {
     ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Vaalea teräsvanne, kromikuppi ja kuusi mutteria
-    ctx.fillStyle = '#e3dfd2';
+    // Valkoinen teräsvanne ja iso kromikuppi
+    ctx.fillStyle = '#eceae3';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.58, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#b5b0a0';
+    ctx.strokeStyle = '#bdb9ad';
     ctx.lineWidth = 0.02;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.47, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = '#9a9a9a';
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#e8e8e8';
-    ctx.beginPath();
-    ctx.arc(-r * 0.05, r * 0.05, r * 0.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#555';
+    ctx.fillStyle = '#c9c6bd';
     for (let i = 0; i < 6; i++) {
       const t = (i / 6) * Math.PI * 2;
       ctx.beginPath();
-      ctx.arc(Math.cos(t) * r * 0.34, Math.sin(t) * r * 0.34, r * 0.045, 0, Math.PI * 2);
+      ctx.arc(Math.cos(t) * r * 0.43, Math.sin(t) * r * 0.43, r * 0.04, 0, Math.PI * 2);
       ctx.fill();
     }
+    const chrome = ctx.createRadialGradient(-r * 0.1, r * 0.1, 0, 0, 0, r * 0.33);
+    chrome.addColorStop(0, '#ffffff');
+    chrome.addColorStop(0.6, '#c8c8c8');
+    chrome.addColorStop(1, '#7d7d7d');
+    ctx.fillStyle = chrome;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.33, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#666';
+    ctx.beginPath();
+    ctx.arc(r * 0.18, 0, r * 0.035, 0, Math.PI * 2); // pyörimisen näkyvyys
+    ctx.fill();
     ctx.restore();
   }
 }

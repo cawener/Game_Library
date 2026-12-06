@@ -32,6 +32,7 @@ const LEVELS = {
       dirtTop: '#8a5a32',
       dirtBottom: '#4a2e19',
       top: '#5c9e2f',
+      dust: '#a07850',
       topDark: '#447a22',
       rock: '#8d8880',
       rockDark: '#5e5a54',
@@ -61,6 +62,7 @@ const LEVELS = {
       dirtTop: '#4e3b26',
       dirtBottom: '#2a1f14',
       top: '#7a8a3a',
+      dust: '#5a4a34',
       topDark: '#55602a',
       rock: '#7b776c',
       rockDark: '#4f4b44',
@@ -89,6 +91,7 @@ const LEVELS = {
       dirtTop: '#d9b77a',
       dirtBottom: '#a8844c',
       top: '#e6c98f',
+      dust: '#e8d3a2',
       topDark: '#c9a463',
       rock: '#9a8f7c',
       rockDark: '#6c6354',
@@ -118,6 +121,7 @@ const LEVELS = {
       dirtTop: '#7c7468',
       dirtBottom: '#3f3a33',
       top: '#f4f7fa',
+      dust: '#ffffff',
       topDark: '#c9d4dc',
       rock: '#858481',
       rockDark: '#55544f',
@@ -514,11 +518,18 @@ class Terrain {
       // Halkeamia
       ctx.strokeStyle = C.rockDark;
       ctx.lineWidth = 0.04;
+      // Halkeamat kiinteissä maailman kohdissa, jotta ne eivät liiku kameran mukana.
       ctx.beginPath();
-      for (let i = 1; i < zp.length; i += 6) {
-        const [x, y] = zp[i];
-        ctx.moveTo(x, y - 0.1);
-        ctx.lineTo(x + 0.15, y - 0.7);
+      const c0 = Math.max(z.start + 2, Math.floor(xMin / 1.6) * 1.6);
+      const c1 = Math.min(z.end - 2, xMax + 1);
+      for (let cx = c0; cx < c1; cx += 1.6) {
+        const k = Math.round(cx / 1.6);
+        const x = cx + hash01(k, this.seed + 7) * 0.9;
+        const y = this.heightAt(x);
+        const len = 0.35 + hash01(k, this.seed + 8) * 0.6;
+        const tilt = (hash01(k, this.seed + 9) - 0.5) * 0.5;
+        ctx.moveTo(x, y - 0.08);
+        ctx.lineTo(x + tilt, y - len);
       }
       ctx.stroke();
       ctx.strokeStyle = C.rockLight;

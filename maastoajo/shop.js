@@ -171,12 +171,14 @@ function renderGarage(root, save, handlers) {
   drive.onclick = handlers.onDrive;
   const mute = el('button', 'ghost', save.muted ? '🔇 Äänet pois' : '🔊 Äänet');
   mute.onclick = handlers.onMute;
-  actions.append(mute, drive);
+  const help = el('button', 'ghost', '? Ohjeet');
+  help.onclick = handlers.onHelp;
+  actions.append(help, mute, drive);
   wrap.append(
     el(
       'p',
       'help',
-      'Kaasu → / D · Jarru ja peruutus ← / A · Alavaihde 4L ↓ / S · Vinssi ↑ / W · Tauko Esc'
+      'Kaasu → / D · Jarru ja peruutus ← / A · Alavaihde 4L ↓ / S · Vinssi ↑ / W · Tauko Esc · Ohjeet H'
     )
   );
   wrap.append(actions);

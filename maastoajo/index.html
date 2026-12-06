@@ -135,7 +135,22 @@
       width: 44px; height: 44px; border-radius: 10px; border: 0;
       background: rgba(0, 0, 0, 0.3); color: #fff; font-size: 20px; display: none;
     }
-    body.driving #btn-pause { display: block; }
+    #btn-help {
+      position: fixed; z-index: 2; top: 12px; right: calc(64px + env(safe-area-inset-right));
+      width: 44px; height: 44px; border-radius: 10px; border: 0;
+      background: rgba(0, 0, 0, 0.3); color: #fff; font-size: 22px; font-weight: 800; display: none;
+    }
+    body.driving #btn-pause, body.driving #btn-help { display: block; }
+    .help-panel .keys {
+      display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; text-align: left;
+      margin: 14px auto; max-width: 460px; align-items: center;
+    }
+    .help-panel kbd {
+      background: #fff; border: 1px solid #cfc6b2; border-bottom-width: 3px; border-radius: 6px;
+      padding: 2px 8px; font: 700 14px system-ui, sans-serif; text-align: center;
+    }
+    .help-panel ul { text-align: left; max-width: 460px; margin: 10px auto; padding-left: 20px; color: #555; font-size: 14px; }
+    .help-panel .touch-note { font-size: 13px; color: #777; }
   </style>
 </head>
 <body>
@@ -146,17 +161,18 @@
   <div id="btn-low" class="touch-btn">4L</div>
   <div id="btn-winch" class="touch-btn">VINSSI</div>
   <button id="btn-pause" aria-label="Tauko">❚❚</button>
+  <button id="btn-help" aria-label="Ohjeet">?</button>
 
   <div id="overlay" class="hidden">
     <div id="panel"></div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/planck@1.4.2/dist/planck.min.js"></script>
-  <script src="terrain.js?v=3"></script>
-  <script src="vehicle.js?v=3"></script>
-  <script src="pickups.js?v=3"></script>
-  <script src="shop.js?v=3"></script>
-  <script src="audio.js?v=3"></script>
-  <script src="game.js?v=3"></script>
+  <script src="terrain.js?v=4"></script>
+  <script src="vehicle.js?v=4"></script>
+  <script src="pickups.js?v=4"></script>
+  <script src="shop.js?v=4"></script>
+  <script src="audio.js?v=4"></script>
+  <script src="game.js?v=4"></script>
 </body>
 </html>

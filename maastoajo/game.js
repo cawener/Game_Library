@@ -13,7 +13,8 @@ const panel = document.getElementById('panel');
 
 let W = 0;
 let H = 0;
-let ppm = 40; // pikseliä per metri
+let basePpm = 40; // pikseliä per metri ilman zoomia
+let ppm = 40; // nykyinen (zoomattu)
 
 const save = loadSave();
 const sound = new Sound();
@@ -44,6 +45,10 @@ const game = {
   alpha: 0,
   time: 0,
   floaters: [],
+  particles: [],
+  airTime: 0,
+  flipAcc: 0,
+  zoom: 1,
   toast: null,
   anchorInRange: false,
 };
@@ -81,6 +86,10 @@ window.addEventListener('keydown', (e) => {
       break;
     case 'KeyM':
       toggleMute();
+      break;
+    case 'KeyH':
+    case 'F1':
+      showHelp();
       break;
     case 'Enter':
     case 'Space':
@@ -128,6 +137,7 @@ document.getElementById('btn-low').addEventListener('pointerdown', (e) => {
   toggleLow();
 });
 document.getElementById('btn-pause').addEventListener('click', togglePause);
+document.getElementById('btn-help').addEventListener('click', showHelp);
 
 if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
   document.body.classList.add('touch');
@@ -185,6 +195,9 @@ function buildWorld(levelId) {
   game.lowFuelWarned = false;
   game.rockTipShown = false;
   game.floaters = [];
+  game.particles = [];
+  game.airTime = 0;
+  game.flipAcc = 0;
   game.toast = null;
   game.camX = SPAWN_X + 3;
   game.camY = spawnY + 1;
@@ -199,6 +212,11 @@ function startRun() {
   game.state = 'playing';
   hideOverlay();
   document.body.classList.add('driving');
+  if (!save.tips.help) {
+    save.tips.help = 1;
+    writeSave(save);
+    showHelp();
+  }
 }
 
 function crash(reason) {
@@ -243,6 +261,7 @@ function showMenu() {
       buildWorld(save.level);
       showMenu();
     },
+    onHelp: showHelp,
     onMute: () => {
       sound.unlock();
       toggleMute();
@@ -289,7 +308,12 @@ function togglePause() {
     };
     const cont = el('button', 'primary', 'Jatka');
     cont.onclick = togglePause;
-    actions.append(quit, cont);
+    const help = el('button', 'ghost', 'Ohjeet');
+    help.onclick = () => {
+      game.state = 'playing';
+      showHelp();
+    };
+    actions.append(quit, help, cont);
     box.append(actions);
     panel.append(box);
     overlay.classList.remove('hidden');
@@ -297,6 +321,52 @@ function togglePause() {
     game.state = 'playing';
     hideOverlay();
   }
+}
+
+const HELP_ROWS = [
+  ['→ / D', 'Kaasu (ilmassa: keula ylös)'],
+  ['← / A', 'Jarru ja peruutus (ilmassa: keula alas)'],
+  ['↓ / S', 'Alavaihde 4L päälle/pois: hidas mutta vahva, kivikoihin'],
+  ['↑ / W', 'Vinssi: vetää kohti lähintä puuta (ostettava tallista)'],
+  ['Esc / P', 'Tauko'],
+  ['H', 'Tämä ohje'],
+  ['M', 'Äänet päälle/pois'],
+];
+const HELP_TIPS = [
+  'Kerää polttoainekanistereita, muuten matka loppuu.',
+  'Kivikossa: alavaihde, tasainen kaasu, ja peruuta jos jumitut.',
+  'Pitkä ilmalento ja voltit antavat bonuskolikoita.',
+  'Osta tallista isommat renkaat (35") ja vinssi kivikoita varten.',
+];
+
+// Ohje-ikkuna. Ajon aikana peli pysähtyy ohjeen ajaksi.
+function showHelp() {
+  const from = game.state;
+  if (from === 'crashed' || from === 'over') return;
+  if (from === 'playing') game.state = 'paused';
+  panel.innerHTML = '';
+  const box = el('div', 'result help-panel');
+  box.append(el('h1', null, 'Ohjeet'));
+  const table = el('div', 'keys');
+  for (const [k, d] of HELP_ROWS) table.append(el('kbd', null, k), el('span', null, d));
+  box.append(table);
+  box.append(el('p', 'touch-note', 'Kosketusnäytöllä: JARRU ja KAASU alakulmissa, 4L ja VINSSI niiden yläpuolella.'));
+  const tips = el('ul');
+  for (const t of HELP_TIPS) tips.append(el('li', null, t));
+  box.append(tips);
+  const actions = el('div', 'g-actions');
+  const ok = el('button', 'primary', from === 'menu' ? 'Takaisin' : 'Jatka');
+  ok.onclick = () => {
+    if (from === 'menu') showMenu();
+    else {
+      game.state = 'playing';
+      hideOverlay();
+    }
+  };
+  actions.append(ok);
+  box.append(actions);
+  panel.append(box);
+  overlay.classList.remove('hidden');
 }
 
 function hideOverlay() {
@@ -353,6 +423,29 @@ function step() {
       }
     }
 
+    // Ilmalento ja voltit: bonus laskeutuessa
+    if (car.airborne) {
+      game.airTime += DT;
+      game.flipAcc += car.chassis.getAngularVelocity() * DT;
+    } else if (game.airTime > 0) {
+      const flips = Math.floor((Math.abs(game.flipAcc) + 0.6) / (Math.PI * 2));
+      const p = car.position;
+      if (flips > 0 && car.uprightness() > 0.3) {
+        const bonus = 50 * flips;
+        game.runCoins += bonus;
+        const name = flips === 1 ? 'VOLTTI' : flips === 2 ? 'TUPLAVOLTTI' : `${flips}× VOLTTI`;
+        game.floaters.push({ x: p.x, y: p.y + 2.2, text: `${name}! +${bonus}`, t: 0, color: '#7fe0ff' });
+        sound.coin(100);
+      } else if (game.airTime > 1.0) {
+        const bonus = Math.round(game.airTime * 10);
+        game.runCoins += bonus;
+        game.floaters.push({ x: p.x, y: p.y + 2.2, text: `ILMALENTO +${bonus}`, t: 0, color: '#b6ff8a' });
+        sound.coin(25);
+      }
+      game.airTime = 0;
+      game.flipAcc = 0;
+    }
+
     // Vinkki ennen ensimmäistä kivikkoa
     if (!game.rockTipShown && !game.low) {
       const z = terrain.zonesInRange(x, x + 25)[0];
@@ -386,10 +479,63 @@ function step() {
       showToast(cfg.hasWinch ? 'Jumissa? Kokeile vinssiä (↑ / W)' : 'Jumissa? Peruuta ja ota vauhtia', 3);
     }
     if (game.stuckTimer > 20) crash('Jumissa!');
-  } else if (game.state === 'crashed') {
+  }
+  if (playing || game.state === 'crashed') emitDust(car, inp);
+  if (game.state === 'crashed') {
     game.crashTimer -= DT;
     if (game.crashTimer <= 0) showGameOver();
   }
+}
+
+// Pölyä, kiviä tai lunta pyöristä, kun ne sutivat tai auto ajaa kovaa.
+function emitDust(car, inp) {
+  const t = game.terrain;
+  const C = t.level.colors;
+  const v = car.chassis.getLinearVelocity();
+  const r = car.cfg.wheelRadius;
+  for (const w of car.wheels) {
+    const p = w.getPosition();
+    const gy = t.heightAt(p.x);
+    if (p.y - r - gy > 0.15) continue; // ilmassa
+    const surf = -w.getAngularVelocity() * r; // kehänopeus eteenpäin
+    const slip = Math.abs(surf - v.x);
+    const rate = Math.min(1, slip / 6) * 0.9 + (inp.gas && Math.abs(v.x) > 6 ? 0.25 : 0);
+    if (Math.random() > rate || game.particles.length > 180) continue;
+    const rocky = t.isRocky(p.x);
+    const dir = surf >= 0 ? -1 : 1;
+    game.particles.push({
+      x: p.x + dir * r * 0.6,
+      y: gy + 0.08,
+      vx: dir * (1 + Math.random() * 2.5) + v.x * 0.3,
+      vy: 0.8 + Math.random() * 1.8,
+      t: 0,
+      life: 0.6 + Math.random() * 0.6,
+      size: 0.08 + Math.random() * 0.14,
+      color: rocky ? C.rockLight : C.dust || C.dirtTop,
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (const q of game.particles) {
+    q.t += dt;
+    q.vy -= 6 * dt;
+    q.vx *= 1 - 1.5 * dt;
+    q.x += q.vx * dt;
+    q.y += q.vy * dt;
+  }
+  game.particles = game.particles.filter((q) => q.t < q.life);
+}
+
+function drawParticles() {
+  for (const q of game.particles) {
+    ctx.globalAlpha = Math.max(0, 0.75 * (1 - q.t / q.life));
+    ctx.fillStyle = q.color;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, q.size * (1 + q.t), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
 }
 
 // ---------- Piirto ----------
@@ -404,7 +550,8 @@ function resize() {
   canvas.style.height = H + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // Näytetään n. 13 m pystysuunnassa, mutta myös kapealla ruudulla riittävästi eteenpäin.
-  ppm = Math.max(16, Math.min(70, Math.min(H / 13, W / 22)));
+  basePpm = Math.max(16, Math.min(70, Math.min(H / 13, W / 22)));
+  ppm = basePpm * game.zoom;
 }
 window.addEventListener('resize', resize);
 
@@ -447,6 +594,7 @@ function render() {
   ctx.translate(W * ANCHOR_X, H * ANCHOR_Y);
   ctx.scale(ppm, -ppm);
   ctx.translate(-camX, -camY);
+  drawParticles();
   car.draw(ctx, game.alpha);
   ctx.restore();
 
@@ -588,6 +736,8 @@ function drawHud() {
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
   badge(game.low ? '4L' : '4H', game.low ? '#e07a10' : 'rgba(0,0,0,0.4)');
+  const kmh = Math.round(Math.abs(game.car.chassis.getLinearVelocity().x) * 3.6);
+  badge(`${kmh} km/h`, 'rgba(0,0,0,0.4)');
   if (game.cfg.hasWinch) {
     if (game.car.winchTarget) badge('VINSSI VETÄÄ', '#2f8f3a');
     else if (game.anchorInRange) badge('VINSSI ↑', '#2f8f3a');
@@ -650,7 +800,13 @@ function frame(t) {
     if (steps === 6) acc = 0;
     game.alpha = acc / DT;
     updateEffects(dt);
+    updateParticles(dt);
     updateCamera(dt);
+    // Kamera loitontaa hieman vauhdissa.
+    const speed = game.car.chassis.getLinearVelocity().length();
+    const targetZoom = 1 - Math.min(0.15, speed / 110);
+    game.zoom += (targetZoom - game.zoom) * (1 - Math.exp(-dt * 1.5));
+    ppm = basePpm * game.zoom;
   }
   render();
   requestAnimationFrame(frame);
