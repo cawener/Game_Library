@@ -194,6 +194,7 @@ function buildWorld(levelId) {
   game.newRecord = false;
   game.lowFuelWarned = false;
   game.rockTipShown = false;
+  game.stage = 0;
   game.floaters = [];
   game.particles = [];
   game.airTime = 0;
@@ -342,7 +343,8 @@ const HELP_TIPS = [
   'Kerää polttoainekanistereita, muuten matka loppuu.',
   'Kivikossa: alavaihde, tasainen kaasu, ja peruuta jos jumitut.',
   'Pitkä ilmalento ja voltit antavat bonuskolikoita.',
-  'Osta tallista isommat renkaat (35") ja vinssi kivikoita varten.',
+  'Maasto vaikeutuu 400 m välein (vaihe). Jokaisesta vaiheesta saa bonuksen.',
+  'Osta tallista isommat renkaat (35"), korotussarja ja vinssi kivikoita varten.',
 ];
 
 // Ohje-ikkuna. Ajon aikana peli pysähtyy ohjeen ajaksi.
@@ -404,6 +406,18 @@ function step() {
 
   if (playing) {
     game.distance = Math.max(game.distance, Math.floor(x - SPAWN_X));
+
+    // Vaiheet: maasto vaikeutuu portaittain, jokaisesta portista bonus.
+    const st = Math.floor(game.distance / STAGE_LEN);
+    if (st > game.stage) {
+      game.stage = st;
+      const bonus = 50 * st;
+      game.runCoins += bonus;
+      const p = car.position;
+      game.floaters.push({ x: p.x, y: p.y + 2.6, text: `VAIHE ${st + 1}  +${bonus}`, t: 0, color: '#ffb347' });
+      showToast(`Vaihe ${st + 1} – maasto vaikeutuu!`, 2.5);
+      sound.coin(100);
+    }
 
     // Polttoaine
     let burn = 0.35;
@@ -602,7 +616,7 @@ function drawPreview() {
   g.translate(cw / 2, ch - 10);
   g.scale(s, -s);
   // Kori aina vaakatasossa ja maanpinnan päällä.
-  g.translate(-c.x, -(c.y - 0.845 - (car.cfg.wheelRadius - TIRE_SIZES[0].r)));
+  g.translate(-c.x, -(c.y - 0.845 - car.cfg.lift - (car.cfg.wheelRadius - TIRE_SIZES[0].r)));
   car.draw(g, game.alpha);
   g.restore();
 }
@@ -645,8 +659,12 @@ function drawMarkers(xMin, xMax) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const start = Math.ceil((xMin - SPAWN_X) / 100) * 100;
-  for (let d = Math.max(100, start); SPAWN_X + d <= xMax + 2; d += 100) {
+  for (let d = Math.max(100, start); SPAWN_X + d <= xMax + 4; d += 100) {
     const x = SPAWN_X + d;
+    if (d % STAGE_LEN === 0) {
+      drawStageGate(x, d / STAGE_LEN + 1);
+      continue;
+    }
     const [sx, sy] = toScreen(x, t.heightAt(x));
     const hgt = 1.6 * ppm;
     ctx.fillStyle = '#6b4a2a';
@@ -681,6 +699,33 @@ function drawMarkers(xMin, xMax) {
   }
 }
 
+// Vaiheportti: kaksi tolppaa ja banderolli.
+function drawStageGate(x, n) {
+  const t = game.terrain;
+  const span = 3.4;
+  const [lx, ly] = toScreen(x - span / 2, t.heightAt(x - span / 2));
+  const [rx, ry] = toScreen(x + span / 2, t.heightAt(x + span / 2));
+  const top = Math.min(ly, ry) - 3.2 * ppm;
+  ctx.fillStyle = '#5a3d22';
+  ctx.fillRect(lx - 0.07 * ppm, top, 0.14 * ppm, ly - top);
+  ctx.fillRect(rx - 0.07 * ppm, top, 0.14 * ppm, ry - top);
+  const bh = 0.6 * ppm;
+  ctx.fillStyle = '#e07a10';
+  ctx.fillRect(lx, top, rx - lx, bh);
+  ctx.fillStyle = '#2a2a2a';
+  const sq = bh / 2;
+  for (let i = 0, sx = lx; sx < rx; i++, sx += sq) {
+    ctx.fillRect(sx, top + (i % 2 ? sq : 0), Math.min(sq, rx - sx), sq);
+  }
+  ctx.fillStyle = '#f4efe0';
+  ctx.fillRect(lx + sq * 1.2, top + 0.06 * ppm, rx - lx - sq * 2.4, bh - 0.12 * ppm);
+  ctx.fillStyle = '#7a2620';
+  ctx.font = `800 ${Math.round(0.36 * ppm)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`VAIHE ${n}`, (lx + rx) / 2, top + bh / 2);
+}
+
 function drawFloaters() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -711,7 +756,7 @@ function drawHud() {
   ctx.fillText(`${game.distance} m`, W / 2, 12);
   ctx.font = `600 ${Math.round(big * 0.45)}px system-ui, sans-serif`;
   const best = Math.max(save.best[game.levelId] || 0, game.distance);
-  ctx.fillText(`Ennätys: ${best} m`, W / 2, 16 + big);
+  ctx.fillText(`Ennätys: ${best} m  ·  Vaihe ${game.stage + 1}`, W / 2, 16 + big);
 
   // Polttoainemittari
   const x0 = 16;

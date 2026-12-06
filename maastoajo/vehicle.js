@@ -11,6 +11,9 @@ const TIRE_SIZES = [
   { inch: 35, r: 0.445 },
 ];
 
+// Korotussarja: 0, 2", 4", 6" (metreinä). Pyörät alemmas koriin nähden.
+const LIFT_KITS = [0, 0.05, 0.1, 0.15];
+
 const VEHICLE_BASE = {
   rearWheelX: -1.1425,
   frontWheelX: 1.1425,
@@ -50,6 +53,8 @@ function buildVehicleConfig(up, colorId = 'red') {
     wheelRadius: tire.r,
     tireInch: tire.inch,
     tireFriction: 0.92 + 0.07 * up.tires,
+    lift: LIFT_KITS[up.lift || 0] || 0,
+    wheelY: VEHICLE_BASE.wheelY - (LIFT_KITS[up.lift || 0] || 0),
     motorTorque: 50 + 10 * up.engine,
     maxSpeed: 15 + 1.3 * up.engine,
     suspensionHz: 3.6 + 0.18 * up.suspension,
@@ -94,15 +99,17 @@ class Vehicle {
     });
     const part = (pts, density, friction, userData) =>
       this.chassis.createFixture(new planck.Polygon(pts.map(V2)), { density, friction, userData });
-    // Alakori (painava -> matala painopiste)
-    part([[-2.02, -0.3], [1.76, -0.3], [1.76, 0.3], [-2.02, 0.3]], 1.8, 0.4, 'chassis');
-    // Raskas tikasrunko alhaalla -> matalampi painopiste
-    part([[-1.6, -0.42], [1.6, -0.42], [1.6, -0.3], [-1.6, -0.3]], 7, 0.4, 'chassis');
+    // Alakori (painava -> matala painopiste). Alanurkat viistetty, jotta kori
+    // liukuu kiven reunan yli eikä jää siihen roikkumaan (lähtö- ja jättökulma).
+    // Metalli kiveä vasten liukuu: pieni kitka.
+    part([[-2.02, -0.1], [-1.78, -0.3], [1.62, -0.3], [1.76, -0.14], [1.76, 0.3], [-2.02, 0.3]], 1.8, 0.2, 'chassis');
+    // Raskas tikasrunko alhaalla -> matalampi painopiste (päät viistetty)
+    part([[-1.6, -0.34], [-1.45, -0.42], [1.45, -0.42], [1.6, -0.34], [1.6, -0.3], [-1.6, -0.3]], 7, 0.2, 'chassis');
     // Hardtop (osuminen maahan kallistuneena = kaatuminen)
     part([[-2.02, 0.3], [0.72, 0.3], [0.66, 1.08], [-1.9, 1.11]], 0.4, 0.4, 'cabin');
-    // Puskurit
-    part([[1.6, -0.42], [1.86, -0.42], [1.86, -0.24], [1.6, -0.24]], 1, 0.3, 'chassis');
-    part([[-2.1, -0.42], [-1.94, -0.42], [-1.94, -0.26], [-2.1, -0.26]], 0.5, 0.3, 'chassis');
+    // Puskurit (alakulmat viistetty, liukkaat)
+    part([[1.6, -0.36], [1.68, -0.42], [1.86, -0.34], [1.86, -0.24], [1.6, -0.24]], 1, 0.15, 'chassis');
+    part([[-2.1, -0.3], [-2.04, -0.36], [-1.94, -0.36], [-1.94, -0.2], [-2.1, -0.2]], 0.5, 0.15, 'chassis');
 
     // Jousen painuma auton painon alla. Pyörät asennetaan sen verran alemmas
     // (ja kori ylemmäs), että levossa kori on oikealla korkeudella.
@@ -366,12 +373,18 @@ class Vehicle {
         ctx.quadraticCurveTo(cx, cy + off, p2[0] - (off ? 0.12 : 0), p2[1] + off);
         ctx.stroke();
       }
-      ctx.strokeStyle = '#555';
-      ctx.lineWidth = 0.05;
+      // Iskunvaimennin; korotussarjassa pitkät keltaiset kaasuiskarit.
+      ctx.strokeStyle = cfg.lift ? '#e0b020' : '#555';
+      ctx.lineWidth = cfg.lift ? 0.065 : 0.05;
       ctx.beginPath();
       ctx.moveTo(ax + 0.28, -0.32);
       ctx.lineTo(w.x + 0.14, w.y + 0.05);
       ctx.stroke();
+      if (cfg.lift) {
+        // Korotuspala jousen ja akselin välissä
+        ctx.fillStyle = '#3a3a3a';
+        ctx.fillRect(w.x - 0.09, w.y + 0.09, 0.18, Math.min(0.12, cfg.lift));
+      }
     });
   }
 

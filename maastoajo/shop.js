@@ -27,6 +27,13 @@ const UPGRADES = [
     info: (l) => `${TIRE_SIZES[l].inch}" maastorenkaat`,
   },
   {
+    id: 'lift',
+    name: 'Korotussarja',
+    max: 3,
+    prices: [600, 1500, 3200],
+    info: (l) => (l ? `+${l * 2}" korotus: enemmän maavaraa` : 'Vakiokorkeus'),
+  },
+  {
     id: 'tank',
     name: 'Polttoainetankki',
     max: 4,
@@ -45,7 +52,7 @@ const UPGRADES = [
 function defaultSave() {
   return {
     coins: 0,
-    upgrades: { engine: 0, suspension: 0, tires: 0, tank: 0, winch: 0 },
+    upgrades: { engine: 0, suspension: 0, tires: 0, lift: 0, tank: 0, winch: 0 },
     unlocked: { maaseutu: true },
     best: {},
     level: 'maaseutu',

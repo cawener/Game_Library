@@ -15,7 +15,7 @@ const LEVELS = {
     unlockCost: 0,
     friction: 0.9,
     drag: 0,
-    hardAt: 2500,
+    hardAt: 1600,
     waves: [
       { freq: 0.018, a0: 4.0, a1: 15.0 },
       { freq: 0.045, a0: 2.0, a1: 6.0 },
@@ -45,7 +45,7 @@ const LEVELS = {
     unlockCost: 1500,
     friction: 0.62,
     drag: 0.18,
-    hardAt: 2200,
+    hardAt: 1400,
     waves: [
       { freq: 0.02, a0: 2.0, a1: 7.0 },
       { freq: 0.06, a0: 1.0, a1: 3.0 },
@@ -75,7 +75,7 @@ const LEVELS = {
     unlockCost: 3000,
     friction: 0.6,
     drag: 0.08,
-    hardAt: 2000,
+    hardAt: 1300,
     waves: [
       { freq: 0.03, a0: 4.0, a1: 11.0 },
       { freq: 0.08, a0: 1.5, a1: 4.5 },
@@ -104,7 +104,7 @@ const LEVELS = {
     unlockCost: 5000,
     friction: 0.75,
     drag: 0,
-    hardAt: 2000,
+    hardAt: 1200,
     waves: [
       { freq: 0.015, a0: 6.0, a1: 19.0 },
       { freq: 0.05, a0: 2.0, a1: 6.5 },
@@ -138,6 +138,8 @@ const KEEP_BEHIND = 60;
 const KEEP_AHEAD = 120;
 const TREE_CELL = 9;
 const ROCK_FRICTION = 1.6; // kumi kalliota vasten pitää hyvin
+const STAGE_LEN = 400; // vaiheen pituus (m)
+const ROCK_MAX_D = 1.3; // kivikoiden vaikeus kasvaa vielä tämän verran
 
 function mulberry32(seed) {
   return function () {
@@ -189,9 +191,17 @@ class Terrain {
     });
   }
 
-  // Vaikeus 0..1 matkan mukaan.
-  difficulty(x) {
-    return Math.min(1, Math.max(0, x / this.level.hardAt));
+  // Vaikeus vaiheittain: jokaisen STAGE_LEN-osuuden ajan tasainen, ja vaiheen
+  // lopussa nousee seuraavalle tasolle. Kivikot jatkavat vaikeutumista yli 1:n.
+  difficulty(x, cap = 1) {
+    const s = Math.max(0, x) / STAGE_LEN;
+    const stage = Math.floor(s);
+    const ramp = stage + smoothstep(0.82, 1, s - stage);
+    return Math.min(cap, 0.06 + (ramp * STAGE_LEN) / this.level.hardAt);
+  }
+
+  stageAt(x) {
+    return Math.floor(Math.max(0, x) / STAGE_LEN);
   }
 
   // Aaltojen summa ilman kivikkoja.
@@ -214,7 +224,7 @@ class Terrain {
       const z = this.makeZone(this.nextZoneX);
       this.zones.push(z);
       const R = this.level.rocks;
-      const d = this.difficulty(z.end);
+      const d = this.difficulty(z.end, ROCK_MAX_D);
       const gap = R.gapMin + (R.gapMax - R.gapMin) * this.zoneRng();
       this.nextZoneX = z.end + gap * (1 - 0.3 * d);
     }
@@ -223,7 +233,7 @@ class Terrain {
   makeZone(start) {
     const r = this.zoneRng;
     const R = this.level.rocks;
-    const d = this.difficulty(start);
+    const d = this.difficulty(start, ROCK_MAX_D);
     const len = R.lenMin + (R.lenMax - R.lenMin) * (0.45 * d + 0.55 * r());
     const end = start + len;
     const baseStart = this.baseHeight(start);
@@ -236,8 +246,8 @@ class Terrain {
     const maxStep = (0.18 + 0.45 * d) * R.scale;
     while (x < end - 8) {
       const up = h < 0.3 ? true : h > 1.8 ? false : r() < 0.6;
-      const dh = (0.12 + r() * maxStep) * (up ? 1 : -1);
-      const face = Math.abs(dh) * (0.6 - 0.25 * d) + 0.05;
+      const dh = Math.min(0.85, 0.12 + r() * maxStep) * (up ? 1 : -1);
+      const face = Math.abs(dh) * Math.max(0.28, 0.6 - 0.25 * d) + 0.05;
       x += face;
       h = Math.max(0, h + dh);
       profile.push([x, h]);
