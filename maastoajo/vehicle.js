@@ -827,7 +827,52 @@ class Vehicle {
     box(0.98, 0.06, 1.26, 0.085, '#dadada');
     box(1.6, 0.0, 1.67, 0.04, '#f0a020');
 
+    this.drawDirt(ctx);
     this.drawAccessories(ctx);
+  }
+
+  // Lika: roiskeita korin alaosaan sitä enemmän mitä pidempään ajetaan.
+  // this.dirt 0..1 ja this.dirtColor asettaa peli alustan mukaan.
+  drawDirt(ctx) {
+    const d = this.dirt || 0;
+    if (d < 0.02) return;
+    const B = BJ40;
+    if (!this.dirtBlobs) {
+      let s = 12345;
+      const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+      this.dirtBlobs = [];
+      for (let i = 0; i < 90; i++) {
+        const y = B.sill + Math.pow(r(), 2.2) * 0.5;
+        this.dirtBlobs.push({ x: B.rear + r() * (B.nose - B.rear), y, r: 0.015 + r() * 0.05, t: r() * 0.9 + (y - B.sill) * 0.6 });
+      }
+    }
+    ctx.save();
+    // Leikkaus: kori sivulta, pyöränaukot pois
+    ctx.beginPath();
+    ctx.rect(B.rear, B.sill, B.nose - B.rear, B.fender - B.sill);
+    for (const [cx, cy, rr] of this.archGeometry()) {
+      ctx.moveTo(cx + rr + 0.02, cy);
+      ctx.arc(cx, cy, rr + 0.02, 0, Math.PI * 2, true);
+    }
+    ctx.clip('evenodd');
+    const col = this.dirtColor || '#4a3a22';
+    const g = ctx.createLinearGradient(0, B.sill, 0, B.sill + 0.35);
+    g.addColorStop(0, col);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = Math.min(0.75, d * 0.9);
+    ctx.fillStyle = g;
+    ctx.fillRect(B.rear, B.sill, B.nose - B.rear, 0.35);
+    ctx.fillStyle = col;
+    for (const b of this.dirtBlobs) {
+      if (b.t > d) continue;
+      ctx.globalAlpha = Math.min(0.85, (d - b.t) * 4);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      // Valumajälki alaspäin
+      ctx.fillRect(b.x - b.r * 0.35, b.y - b.r * 2.2, b.r * 0.7, b.r * 2.2);
+    }
+    ctx.restore();
   }
 
   // Lisävarusteet: snorkkeli, kattoteline kanistereineen, puskurisuoja, lisävalot.

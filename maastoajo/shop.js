@@ -57,6 +57,23 @@ const ACCESSORIES = [
   { id: 'lightbar', name: 'Lisävalot', max: 1, prices: [900], info: () => 'Valaisee tien hämärässä ja yöllä' },
 ];
 
+// Päivän haaste: päivämäärästä johdettu siemen ja kenttä, joten maasto on
+// kaikille sama koko päivän. Palkinto kerran päivässä tavoitematkasta.
+const DAILY_GOAL = 800;
+const DAILY_REWARD = 400;
+
+function dailyInfo(date = new Date()) {
+  const p2 = (n) => String(n).padStart(2, '0');
+  const key = `${date.getFullYear()}-${p2(date.getMonth() + 1)}-${p2(date.getDate())}`;
+  let h = 2166136261;
+  for (const ch of key) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  const dayNum = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+  return { key, seed: h >>> 1, level: LEVEL_ORDER[dayNum % LEVEL_ORDER.length] };
+}
+
 function defaultSave() {
   return {
     coins: 0,
@@ -71,6 +88,7 @@ function defaultSave() {
     records: { air: 0, wheelie: 0 },
     stats: { runs: 0, distance: 0, flips: 0, coins: 0, maxStage: 1 },
     missionsDone: [],
+    daily: { key: '', best: 0, rewarded: false, runs: 0 },
     tips: {},
   };
 }
@@ -89,6 +107,7 @@ function loadSave() {
       s.records = { ...defaultSave().records, ...raw.records };
       s.stats = { ...defaultSave().stats, ...raw.stats };
       s.missionsDone = Array.isArray(raw.missionsDone) ? raw.missionsDone : [];
+      s.daily = { ...defaultSave().daily, ...raw.daily };
     }
     // Vanha versio tallensi vain ennätyksen.
     const old = Number(localStorage.getItem('maastoajo.best'));
@@ -172,6 +191,27 @@ function renderGarage(root, save, handlers) {
           ` · Pisin ilmalento ${(rec.air || 0).toFixed(1)} m · Pisin keulinta ${(rec.wheelie || 0).toFixed(1)} m`
       )
     );
+  }
+
+  // Päivän haaste
+  {
+    const di = dailyInfo();
+    const today = save.daily.key === di.key ? save.daily : { best: 0, rewarded: false, runs: 0 };
+    const card = el('div', 'daily-card');
+    const txt = el('div');
+    txt.append(el('b', null, `📅 Päivän haaste: ${LEVELS[di.level].name}`));
+    txt.append(
+      el(
+        'small',
+        null,
+        `Sama maasto kaikille tänään. ${today.rewarded ? 'Palkinto lunastettu ✓' : `Aja ${DAILY_GOAL} m → +${DAILY_REWARD} kolikkoa.`}` +
+          (today.runs ? ` Paras tänään ${today.best} m (${today.runs} yritystä).` : '')
+      )
+    );
+    const btn = el('button', 'primary', 'Aja haaste');
+    btn.onclick = handlers.onDaily;
+    card.append(txt, btn);
+    wrap.append(card);
   }
 
   // Kentät

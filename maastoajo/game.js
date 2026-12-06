@@ -97,16 +97,17 @@ window.addEventListener('keydown', (e) => {
       showHelp();
       break;
     case 'KeyR':
-      if (game.state === 'over') startRun();
+      if (game.state === 'over') startRun(game.daily);
       else if (game.state === 'paused') {
         game.state = 'playing';
         hideOverlay();
-        startRun();
+        startRun(game.daily);
       } else return;
       break;
     case 'Enter':
     case 'Space':
-      if (game.state === 'menu' || game.state === 'over') startRun();
+      if (game.state === 'menu') startRun();
+      else if (game.state === 'over') startRun(game.daily);
       else if (game.state === 'paused') togglePause();
       break;
     default:
@@ -228,12 +229,12 @@ function toggleMute() {
 
 // ---------- Maailma ja ajo ----------
 
-function buildWorld(levelId) {
+function buildWorld(levelId, fixedSeed) {
   game.levelId = levelId;
   const level = LEVELS[levelId];
   const cfg = buildVehicleConfig(save.upgrades, save.color);
   game.cfg = cfg;
-  const seed = (Math.random() * 2 ** 31) | 0;
+  const seed = fixedSeed !== undefined ? fixedSeed : (Math.random() * 2 ** 31) | 0;
   game.world = new planck.World({ gravity: planck.Vec2(0, -10) });
   game.terrain = new Terrain(game.world, levelId, seed);
   game.terrain.update(SPAWN_X);
@@ -264,6 +265,13 @@ function buildWorld(levelId) {
   game.run = { maxAir: 0, maxWheelie: 0, flips: 0, rocks: 0, picked: 0, newAir: false, newWheelie: false };
   game.floaters = [];
   game.particles = [];
+  game.birds = [];
+  game.birdNextX = SPAWN_X + 25 + Math.random() * 30;
+  game.combo = 0;
+  game.comboT = 0;
+  game.gauge = { rpm: 0, gear: 0, power: 0 };
+  game.car.dirt = 0;
+  game.car.dirtColor = DIRT_COLORS[LEVEL_SURFACE[levelId]] || DIRT_COLORS.grass;
   game.airTime = 0;
   game.flipAcc = 0;
   game.toast = null;
@@ -273,10 +281,16 @@ function buildWorld(levelId) {
   document.body.classList.toggle('has-winch', cfg.hasWinch);
 }
 
-function startRun() {
+// daily === true: päivän haaste (sama maasto kaikille samana päivänä).
+function startRun(daily) {
   sound.unlock();
   sound.setMuted(save.muted);
-  buildWorld(save.level);
+  game.daily = daily === true;
+  if (game.daily) {
+    const di = dailyInfo();
+    if (save.daily.key !== di.key) save.daily = { key: di.key, best: 0, rewarded: false, runs: 0 };
+    buildWorld(di.level, di.seed);
+  } else buildWorld(save.level);
   game.state = 'playing';
   game.sputtered = false;
   sound.start();
@@ -288,6 +302,11 @@ function startRun() {
     showHelp();
   }
 }
+
+const DIRT_COLORS = { grass: '#4e3f26', mud: '#3d2f1a', sand: '#b89c68', snow: '#eef3f8' };
+const DIRT_RATE = { grass: 0.0035, mud: 0.014, sand: 0.006, snow: 0.007, rock: 0.002 };
+const COMBO_GAP = 1.3; // s: kolikkosarja katkeaa, jos seuraavaa ei tule tässä ajassa
+const COMBO_MIN = 8;
 
 const AIR_BONUS_MIN = 6; // m
 const WHEELIE_BONUS_MIN = 3; // m
@@ -323,6 +342,18 @@ function endWheelie(car) {
 }
 
 // Kova alastulo: kameran tärähdys ja puhelimen värinä.
+// Kolikkosarjan päätös: pitkästä sarjasta bonus.
+function endCombo(car) {
+  const n = game.combo;
+  game.combo = 0;
+  if (n < COMBO_MIN || game.state !== 'playing') return;
+  const bonus = n * 3;
+  game.runCoins += bonus;
+  const p = car.position;
+  game.floaters.push({ x: p.x, y: p.y + 2.4, text: `KOLIKKOSARJA ${n} × +${bonus}`, t: 0, color: '#ffe27a' });
+  sound.coin(50);
+}
+
 function landingImpact(airTime) {
   const v = Math.min(1, (airTime - 0.25) / 1.2);
   if (v <= 0.1) return;
@@ -364,10 +395,18 @@ function commitRun() {
   st.flips += game.run.flips;
   st.coins += game.runCoins;
   st.maxStage = Math.max(st.maxStage, game.stage + 1);
-  const best = save.best[game.levelId] || 0;
-  if (game.distance > best) {
-    save.best[game.levelId] = game.distance;
-    game.newRecord = true;
+  if (game.daily) {
+    save.daily.runs = (save.daily.runs || 0) + 1;
+    if (game.distance > save.daily.best) {
+      save.daily.best = game.distance;
+      game.newRecord = true;
+    }
+  } else {
+    const best = save.best[game.levelId] || 0;
+    if (game.distance > best) {
+      save.best[game.levelId] = game.distance;
+      game.newRecord = true;
+    }
   }
   writeSave(save);
 }
@@ -379,7 +418,8 @@ function showMenu() {
   document.body.classList.remove('driving');
   if (game.levelId !== save.level || !game.world) buildWorld(save.level);
   renderGarage(panel, save, {
-    onDrive: startRun,
+    onDrive: () => startRun(false),
+    onDaily: () => startRun(true),
     onLevel: (id) => {
       sound.unlock();
       sound.click();
@@ -416,15 +456,47 @@ function showMenu() {
   overlay.classList.remove('hidden');
 }
 
+function currentBest() {
+  return game.daily ? save.daily.best || 0 : save.best[game.levelId] || 0;
+}
+
+// Tulosteksti leikepöydälle tai puhelimen jakovalikkoon.
+function shareResult(btn) {
+  const r = game.run;
+  const L = LEVELS[game.levelId].name;
+  const lines = [
+    `🚙 Maastoajo – ${game.daily ? `päivän haaste ${save.daily.key} (${L})` : L}`,
+    `${game.distance} m · vaihe ${game.stage + 1} · ${game.runCoins} kolikkoa`,
+  ];
+  const extra = [];
+  if (r.maxAir >= 1) extra.push(`ilmalento ${r.maxAir.toFixed(1)} m`);
+  if (r.maxWheelie >= 1) extra.push(`keulinta ${r.maxWheelie.toFixed(1)} m`);
+  if (r.flips) extra.push(`${r.flips} volttia`);
+  if (extra.length) lines.push(extra.join(' · '));
+  const text = lines.join('\n');
+  const done = (msg) => {
+    btn.textContent = msg;
+    setTimeout(() => (btn.textContent = '📋 Jaa tulos'), 2000);
+  };
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    navigator.share({ text }).catch(() => {});
+    return;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => done('✓ Kopioitu'), () => done('Kopiointi estetty'));
+  } else done('Kopiointi ei onnistu');
+}
+
 function showGameOver() {
   game.state = 'over';
   document.body.classList.remove('driving');
-  const best = save.best[game.levelId] || 0;
+  const best = currentBest();
   panel.innerHTML = '';
   const box = el('div', 'result');
+  if (game.daily) box.append(el('p', 'daily-tag', `Päivän haaste · ${LEVELS[game.levelId].name}`));
   box.append(el('h1', null, game.crashReason));
   box.append(el('p', 'big', `${game.distance} m`));
-  box.append(el('p', null, game.newRecord ? 'Uusi ennätys!' : `Ennätys: ${best} m`));
+  box.append(el('p', null, game.newRecord ? (game.daily ? 'Päivän paras tulos!' : 'Uusi ennätys!') : `${game.daily ? 'Tämän päivän paras' : 'Ennätys'}: ${best} m`));
   const c = el('p');
   c.append('Kerätty ', coinLabel(game.runCoins), ' · Yhteensä ', coinLabel(save.coins));
   box.append(c);
@@ -446,9 +518,11 @@ function showGameOver() {
   const actions = el('div', 'g-actions');
   const garage = el('button', 'ghost', 'Talliin');
   garage.onclick = showMenu;
+  const share = el('button', 'ghost', '📋 Jaa tulos');
+  share.onclick = () => shareResult(share);
   const again = el('button', 'primary', 'Aja uudelleen');
-  again.onclick = startRun;
-  actions.append(garage, again);
+  again.onclick = () => startRun(game.daily);
+  actions.append(garage, share, again);
   box.append(actions);
   panel.append(box);
   overlay.classList.remove('hidden');
@@ -488,7 +562,7 @@ function togglePause() {
     restart.onclick = () => {
       game.state = 'playing';
       hideOverlay();
-      startRun();
+      startRun(game.daily);
     };
     actions.append(quit, restart, help, mute, es, cont);
     box.append(volumeSliders(save, onVolumeChange));
@@ -595,6 +669,30 @@ function step() {
       sound.stage();
     }
 
+    // Päivän haaste: palkinto kerran päivässä tavoitematkasta
+    if (game.daily && !save.daily.rewarded && game.distance >= DAILY_GOAL) {
+      save.daily.rewarded = true;
+      game.runCoins += DAILY_REWARD;
+      showToast(`Päivän haaste suoritettu! +${DAILY_REWARD}`, 3);
+      game.floaters.push({ x, y: car.position.y + 3, text: `PÄIVÄN HAASTE ✓ +${DAILY_REWARD}`, t: 0, color: '#ffd84a' });
+      sound.stage();
+      writeSave(save);
+    }
+
+    // Lika kertyy maassa ajaessa, eniten sutiessa ja suolla
+    if (!car.airborne) {
+      const surf = terrain.isRocky(x) ? 'rock' : LEVEL_SURFACE[game.levelId];
+      const spin = Math.abs(-car.wheels[0].getAngularVelocity() * cfg.wheelRadius - car.forwardSpeed());
+      const v = Math.abs(car.forwardSpeed());
+      car.dirt = Math.min(1, car.dirt + (DIRT_RATE[surf] || 0.003) * Math.min(1.5, v / 6 + spin / 4) * DT);
+    }
+
+    // Kolikkosarja katkeaa tauossa
+    if (game.combo > 0) {
+      game.comboT -= DT;
+      if (game.comboT <= 0) endCombo(car);
+    }
+
     // Tehtävät: tarkistus puolen sekunnin välein
     game.missionT -= DT;
     if (game.missionT <= 0) {
@@ -624,6 +722,8 @@ function step() {
       if (it.type === 'coin') {
         game.runCoins += it.value;
         game.run.picked += it.value;
+        game.combo += 1;
+        game.comboT = COMBO_GAP;
         game.floaters.push({ x: it.x, y: it.y, text: `+${it.value}`, t: 0, color: '#ffd84a' });
         sound.coin(it.value);
       } else {
@@ -948,6 +1048,7 @@ function render() {
   ctx.translate(W * ANCHOR_X, H * ANCHOR_Y);
   ctx.scale(ppm, -ppm);
   ctx.translate(-camX, -camY);
+  drawBirds(xMin, xMax);
   drawParticles();
   car.draw(ctx, game.alpha);
   ctx.restore();
@@ -1118,7 +1219,7 @@ function drawMarkers(xMin, xMax) {
     ctx.fillText(`${d} m`, sx, sy - hgt);
   }
 
-  const best = save.best[game.levelId] || 0;
+  const best = game.state === 'menu' ? save.best[game.levelId] || 0 : currentBest();
   if (best > 0) {
     const x = SPAWN_X + best;
     if (x >= xMin - 2 && x <= xMax + 2) {
@@ -1181,6 +1282,214 @@ function drawFloaters() {
   ctx.globalAlpha = 1;
 }
 
+// Kierroslukumittarin arvot: dieselissä samat kuin äänessä, muuten oma arvio.
+function updateGauge(dt, speed01, throttle, running) {
+  const g = game.gauge;
+  if (isElectric()) {
+    const target = running ? throttle * (0.25 + 0.75 * (1 - speed01 * 0.5)) : 0;
+    g.power += (target - g.power) * Math.min(1, dt * 5);
+    return;
+  }
+  if (sound.ctx && sound.mode === 'diesel' && sound.started) {
+    g.rpm = sound.rpm;
+    g.gear = sound.gear;
+    return;
+  }
+  const gears = game.low ? GEARS_L : GEARS_H;
+  if (g.gear >= gears.length) g.gear = gears.length - 1;
+  while (g.gear < gears.length - 1 && speed01 > gears[g.gear] * 0.96) g.gear++;
+  while (g.gear > 0 && speed01 < gears[g.gear - 1] * 0.7) g.gear--;
+  const lo = g.gear ? gears[g.gear - 1] * 0.6 : 0;
+  const inGear = Math.min(1.08, Math.max(0, (speed01 - lo) / (gears[g.gear] - lo)));
+  let target = IDLE_RPM + (MAX_RPM - IDLE_RPM) * inGear;
+  if (throttle && speed01 < 0.05) target = Math.max(target, 1500);
+  if (!running) target = 0;
+  g.rpm += (target - g.rpm) * Math.min(1, dt * (target > g.rpm ? 6 : 4));
+}
+
+// Pyöreä mittari: kierrokset ja vaihde (diesel) tai teho (sähkö).
+function drawGauge(cx, cy, r) {
+  const g = game.gauge;
+  const elec = isElectric();
+  const a0 = Math.PI * 0.75;
+  const sweep = Math.PI * 1.5;
+  const scaleMax = elec ? 1 : 3500;
+  const val = elec ? g.power : g.rpm;
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  // Punainen alue / sähkössä vihreä tehokaari
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = elec ? 'rgba(90,220,140,0.8)' : 'rgba(230,60,40,0.9)';
+  ctx.beginPath();
+  if (elec) ctx.arc(cx, cy, r - 5, a0, a0 + sweep * 0.25);
+  else ctx.arc(cx, cy, r - 5, a0 + sweep * (MAX_RPM / scaleMax), a0 + sweep);
+  ctx.stroke();
+  // Asteikko
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  const ticks = elec ? 4 : 7;
+  for (let i = 0; i <= ticks; i++) {
+    const a = a0 + (sweep * i) / ticks;
+    const big = elec || i % 2 === 0;
+    ctx.lineWidth = big ? 2 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - 3), cy + Math.sin(a) * (r - 3));
+    ctx.lineTo(cx + Math.cos(a) * (r - (big ? 10 : 7)), cy + Math.sin(a) * (r - (big ? 10 : 7)));
+    ctx.stroke();
+  }
+  // Teksti keskellä
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 17px system-ui, sans-serif';
+  const gearText = elec ? '⚡' : (game.low ? 'L' : '') + (g.gear + 1);
+  ctx.fillText(gearText, cx, cy + r * 0.36);
+  ctx.font = '700 8px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.fillText(elec ? 'TEHO' : 'RPM', cx, cy + r * 0.66);
+  if (!elec) {
+    // Lukemat 0–3 (×1000)
+    ctx.font = '700 8px system-ui, sans-serif';
+    for (let k = 0; k <= 3; k++) {
+      const a = a0 + sweep * ((k * 1000) / scaleMax);
+      ctx.fillText(String(k), cx + Math.cos(a) * (r - 16), cy + Math.sin(a) * (r - 16));
+    }
+  }
+  // Neula
+  const frac = Math.max(0, Math.min(1.02, val / scaleMax));
+  const a = a0 + sweep * frac;
+  ctx.strokeStyle = '#ff5a3a';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - Math.cos(a) * 5, cy - Math.sin(a) * 5);
+  ctx.lineTo(cx + Math.cos(a) * (r - 8), cy + Math.sin(a) * (r - 8));
+  ctx.stroke();
+  ctx.fillStyle = '#ddd';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ---------- Linnut ----------
+// Parvia maassa; ne pyrähtävät lentoon, kun auto lähestyy.
+const BIRD_LOOK = {
+  maaseutu: { body: '#1d1d1f', wing: '#2a2a2e', beak: '#333' }, // varikset
+  suo: { body: '#5a4a36', wing: '#3e3226', beak: '#e0a020' }, // sorsat
+  hiekkakuoppa: { body: '#f2f2ee', wing: '#9aa0a6', beak: '#e8b020' }, // lokit
+  tunturi: { body: '#f7f7f4', wing: '#ffffff', beak: '#222' }, // riekot
+};
+
+function updateBirds(dt) {
+  const car = game.car;
+  const cx = car.position.x;
+  const t = game.terrain;
+  // Uusia parvia edessä
+  while (game.birdNextX < cx + 60) {
+    const x0 = game.birdNextX;
+    game.birdNextX += 70 + Math.random() * 90;
+    if (t.isRocky(x0)) continue;
+    const n = 3 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < n; i++) {
+      const x = x0 + i * 0.7 + Math.random() * 0.5;
+      game.birds.push({ x, y: t.heightAt(x), vx: 0, vy: 0, fly: false, ph: Math.random() * 6, delay: Math.random() * 0.35, dir: 1 });
+    }
+  }
+  let scared = 0;
+  const speed = Math.abs(car.forwardSpeed());
+  for (const b of game.birds) {
+    if (!b.fly) {
+      b.ph += dt * (2 + Math.random());
+      const near = b.x - cx;
+      if (near < 9 + speed * 0.6 && near > -4 && (speed > 0.5 || near < 4)) {
+        b.delay -= dt;
+        if (b.delay <= 0) {
+          b.fly = true;
+          b.vx = 3 + Math.random() * 3 + Math.max(0, car.forwardSpeed()) * 0.4;
+          b.vy = 2.5 + Math.random() * 2;
+          scared++;
+        }
+      }
+    } else {
+      b.ph += dt * 18;
+      b.vy += dt * 1.2;
+      b.vx += dt * 1.5;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+    }
+  }
+  if (scared && game.state === 'playing') sound.flutter(Math.min(5, scared));
+  game.birds = game.birds.filter((b) => b.x > cx - 30 && b.y < t.heightAt(b.x) + 40);
+}
+
+function drawBirds(xMin, xMax) {
+  const L = BIRD_LOOK[game.levelId] || BIRD_LOOK.maaseutu;
+  for (const b of game.birds) {
+    if (b.x < xMin - 1 || b.x > xMax + 1) continue;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.scale(1.6, 1.6);
+    if (!b.fly) {
+      // Istuva lintu: nokkii välillä maata
+      const peck = Math.max(0, Math.sin(b.ph)) > 0.92 ? 1 : 0;
+      ctx.fillStyle = L.body;
+      ctx.beginPath();
+      ctx.ellipse(0, 0.13, 0.13, 0.08, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      const hx = 0.11;
+      const hy = peck ? 0.1 : 0.22;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 0.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = L.wing;
+      ctx.beginPath();
+      ctx.ellipse(-0.03, 0.14, 0.09, 0.045, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = L.beak;
+      ctx.fillRect(hx + 0.04, hy - 0.012, 0.05, 0.024);
+      ctx.strokeStyle = '#333';
+      ctx.lineWidth = 0.015;
+      ctx.beginPath();
+      ctx.moveTo(-0.01, 0.06);
+      ctx.lineTo(-0.01, 0);
+      ctx.moveTo(0.03, 0.06);
+      ctx.lineTo(0.03, 0);
+      ctx.stroke();
+    } else {
+      // Lentävä lintu: siivet räpyttävät
+      const flap = Math.sin(b.ph) * 0.22;
+      ctx.rotate(Math.atan2(b.vy, b.vx) * 0.4);
+      ctx.fillStyle = L.body;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 0.14, 0.055, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0.13, 0.02, 0.045, 0, Math.PI * 2);
+      ctx.fill();
+      // Pyrstö
+      ctx.beginPath();
+      ctx.moveTo(-0.12, 0);
+      ctx.lineTo(-0.22, 0.04);
+      ctx.lineTo(-0.22, -0.04);
+      ctx.fill();
+      // Siipi: kolmio, jonka kärki heilahtaa ylös ja alas
+      ctx.fillStyle = L.wing;
+      ctx.beginPath();
+      ctx.moveTo(0.06, 0.01);
+      ctx.lineTo(-0.07, 0.01);
+      ctx.lineTo(-0.1, 0.01 + flap * 1.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 function drawHud() {
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.45)';
@@ -1195,8 +1504,8 @@ function drawHud() {
   ctx.font = `800 ${big}px system-ui, sans-serif`;
   ctx.fillText(`${game.distance} m`, W / 2, 12);
   ctx.font = `600 ${Math.round(big * 0.45)}px system-ui, sans-serif`;
-  const best = Math.max(save.best[game.levelId] || 0, game.distance);
-  ctx.fillText(`Ennätys: ${best} m  ·  Vaihe ${game.stage + 1}`, W / 2, 16 + big);
+  const best = Math.max(currentBest(), game.distance);
+  ctx.fillText(`${game.daily ? 'Päivän haaste · paras' : 'Ennätys'}: ${best} m  ·  Vaihe ${game.stage + 1}`, W / 2, 16 + big);
   // Edistyminen seuraavaan vaiheeseen
   {
     const pw = Math.min(220, W * 0.3);
@@ -1300,6 +1609,12 @@ function drawHud() {
   ctx.textBaseline = 'middle';
   ctx.font = '800 20px system-ui, sans-serif';
   ctx.fillText(String(game.runCoins), x0 + 24, y0 + 41);
+  if (game.combo >= 3) {
+    const cw = ctx.measureText(String(game.runCoins)).width;
+    ctx.font = '800 14px system-ui, sans-serif';
+    ctx.fillStyle = game.combo >= COMBO_MIN ? '#ffe27a' : 'rgba(255,255,255,0.8)';
+    ctx.fillText(`sarja ×${game.combo}`, x0 + 32 + cw, y0 + 42);
+  }
 
   // Vaihde ja vinssi
   let bx = x0;
@@ -1325,6 +1640,8 @@ function drawHud() {
     else if (game.anchorInRange) badge('VINSSI ↑', '#2f8f3a');
     else badge('VINSSI', 'rgba(0,0,0,0.4)');
   }
+
+  drawGauge(x0 + 40, y0 + 132, 36);
 
   // Ilmoitus
   if (game.toast) {
@@ -1378,6 +1695,8 @@ function updateEffects(dt) {
   const rpm = Math.min(1, car.wheelSpeed() / top);
   const throttle = game.fuel > 0 && (inp.gas || inp.brake) ? 1 : 0;
   sound.engine(rpm, throttle, active && game.fuel > 0, game.low);
+  updateGauge(dt, rpm, throttle, active && game.fuel > 0);
+  if (game.state !== 'menu') updateBirds(dt);
   sound.winch(!!car.winchTarget && game.state === 'playing');
   const x = car.position.x;
   const surface = game.terrain.isRocky(x) ? 'rock' : LEVEL_SURFACE[game.levelId] || 'grass';

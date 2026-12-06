@@ -499,6 +499,33 @@ class Sound {
     this.beep(freq, 0.16, 'sine', vol * 1.2, when, freq * 0.5);
   }
 
+  // Lintuparven lähtö: nopea siipien räpytys (suodatettuja kohinapurskeita).
+  flutter(n = 5) {
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime;
+    for (let b = 0; b < n; b++) {
+      const start = t0 + b * 0.05 + Math.random() * 0.06;
+      const flaps = 6 + Math.floor(Math.random() * 4);
+      const rate = 0.055 + Math.random() * 0.02;
+      for (let i = 0; i < flaps; i++) {
+        const t = start + i * rate * (1 + i * 0.04);
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noise;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.value = 900 + Math.random() * 500;
+        f.Q.value = 0.9;
+        const g = this.ctx.createGain();
+        const v = 0.05 * (1 - i / flaps) / Math.sqrt(n / 3);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(v, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0005, t + 0.045);
+        src.connect(f).connect(g).connect(this.fxBus);
+        src.start(t, Math.random() * 1.5, 0.06);
+      }
+    }
+  }
+
   land(intensity) {
     const v = Math.min(1, intensity);
     this.thump(0.2 + v * 0.5, 70);
