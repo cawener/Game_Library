@@ -38,7 +38,7 @@ const UPGRADES = [
     name: 'Polttoainetankki',
     max: 4,
     prices: [350, 800, 1600, 3000],
-    info: (l) => `Tilavuus ${100 + 30 * l} %`,
+    info: (l) => `${isElectric() ? 'Kapasiteetti' : 'Tilavuus'} ${100 + 30 * l} %`,
   },
   {
     id: 'winch',
@@ -176,7 +176,7 @@ function renderGarage(root, save, handlers) {
     const lvl = save.upgrades[u.id];
     const row = el('div', 'up-row');
     const name = el('div', 'up-name');
-    name.append(el('b', null, u.name));
+    name.append(el('b', null, u.id === 'tank' && isElectric() ? 'Akusto' : u.name));
     const pips = el('span', 'pips');
     for (let i = 0; i < u.max; i++) pips.append(el('i', i < lvl ? 'on' : ''));
     name.append(pips, el('small', null, u.info(lvl)));

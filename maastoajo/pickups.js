@@ -74,6 +74,7 @@ class Pickups {
       const bob = Math.sin(time * 3 + it.x) * 0.08;
       const [sx, sy] = toScreen(it.x, it.y + bob);
       if (it.type === 'coin') drawCoin(ctx, sx, sy, ppm, it.value, time + it.x * 0.3);
+      else if (isElectric()) drawBatteryPack(ctx, sx, sy, ppm, time + it.x);
       else drawFuelCan(ctx, sx, sy, ppm);
     }
   }
@@ -138,5 +139,65 @@ function drawFuelCan(ctx, sx, sy, ppm) {
   ctx.moveTo(w * 0.3, -h * 0.25);
   ctx.lineTo(-w * 0.3, h * 0.35);
   ctx.stroke();
+  ctx.restore();
+}
+
+// Onko valittuna sähkömoottori (vaikuttaa vain ulkoasuun ja ääniin).
+function isElectric() {
+  return typeof save !== 'undefined' && save.engineSound === 'electric';
+}
+
+// Paristopaketti: kaksi isoa paristoa vierekkäin, salamamerkki.
+function drawBatteryPack(ctx, sx, sy, ppm, t) {
+  const w = 0.36 * ppm;
+  const h = 0.92 * ppm;
+  ctx.save();
+  ctx.translate(sx, sy);
+  // Hehku (sähköisen sininen, sykkii)
+  ctx.fillStyle = `rgba(120, 220, 255, ${0.25 + 0.1 * Math.sin(t * 5)})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, h * 0.9, 0, Math.PI * 2);
+  ctx.fill();
+  for (const dx of [-w * 0.55, w * 0.55]) {
+    ctx.save();
+    ctx.translate(dx, 0);
+    // Plusnapa
+    ctx.fillStyle = '#b8bcc2';
+    ctx.fillRect(-w * 0.18, -h / 2 - h * 0.07, w * 0.36, h * 0.08);
+    // Kuori: vihreä yläosa, hopeinen alaosa
+    const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    g.addColorStop(0, '#1f7a3a');
+    g.addColorStop(0.45, '#4fcf6f');
+    g.addColorStop(1, '#17592b');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, w * 0.18);
+    ctx.fill();
+    const m = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    m.addColorStop(0, '#8d9298');
+    m.addColorStop(0.45, '#eef1f4');
+    m.addColorStop(1, '#7b8086');
+    ctx.fillStyle = m;
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, h * 0.12, w, h * 0.38, [0, 0, w * 0.18, w * 0.18]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = Math.max(1, ppm * 0.025);
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, w * 0.18);
+    ctx.stroke();
+    // Salama
+    ctx.fillStyle = '#ffe14a';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.08, -h * 0.36);
+    ctx.lineTo(-w * 0.22, -h * 0.04);
+    ctx.lineTo(-w * 0.01, -h * 0.04);
+    ctx.lineTo(-w * 0.1, h * 0.08);
+    ctx.lineTo(w * 0.22, -h * 0.16);
+    ctx.lineTo(w * 0.01, -h * 0.16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.restore();
 }

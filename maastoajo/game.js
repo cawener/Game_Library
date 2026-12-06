@@ -402,7 +402,9 @@ function showHelp() {
   box.append(table);
   box.append(el('p', 'touch-note', 'Kosketusnäytöllä: JARRU ja KAASU alakulmissa, 4L ja VINSSI niiden yläpuolella.'));
   const tips = el('ul');
-  for (const t of HELP_TIPS) tips.append(el('li', null, t));
+  for (const t of HELP_TIPS) {
+    tips.append(el('li', null, isElectric() ? t.replace('polttoainekanistereita', 'paristoja') : t));
+  }
   box.append(tips);
   const actions = el('div', 'g-actions');
   const ok = el('button', 'primary', from === 'menu' ? 'Takaisin' : 'Jatka');
@@ -468,7 +470,7 @@ function step() {
     game.fuel = Math.max(0, game.fuel - (burn * DT) / cfg.fuelCapacity);
     if (game.fuel < 0.2 && !game.lowFuelWarned) {
       game.lowFuelWarned = true;
-      showToast('Polttoaine vähissä!');
+      showToast(isElectric() ? 'Akku vähissä!' : 'Polttoaine vähissä!');
       sound.warn();
     } else if (game.fuel > 0.3) game.lowFuelWarned = false;
 
@@ -480,7 +482,7 @@ function step() {
         sound.coin(it.value);
       } else {
         game.fuel = 1;
-        game.floaters.push({ x: it.x, y: it.y, text: 'TANKKI TÄYNNÄ', t: 0, color: '#ff8a7a' });
+        game.floaters.push({ x: it.x, y: it.y, text: isElectric() ? 'AKKU LADATTU' : 'TANKKI TÄYNNÄ', t: 0, color: isElectric() ? '#8ae4ff' : '#ff8a7a' });
         sound.fuel();
       }
     }
@@ -537,7 +539,7 @@ function step() {
     }
     if (noFuel && Math.abs(car.forwardSpeed()) < 0.5) game.emptyTimer += DT;
     else game.emptyTimer = 0;
-    if (game.emptyTimer > 2) crash('Polttoaine loppui!');
+    if (game.emptyTimer > 2) crash(isElectric() ? 'Akku loppui!' : 'Polttoaine loppui!');
 
     // Jumissa: auto ei liiku pitkään aikaan (esim. pohjasta kiinni kivessä).
     const moving = car.chassis.getLinearVelocity().length() > 0.3;
@@ -805,30 +807,65 @@ function drawHud() {
   const best = Math.max(save.best[game.levelId] || 0, game.distance);
   ctx.fillText(`Ennätys: ${best} m  ·  Vaihe ${game.stage + 1}`, W / 2, 16 + big);
 
-  // Polttoainemittari
+  // Polttoainemittari / akun varaus
   const x0 = 16;
   const y0 = 16;
   const bw = Math.min(170, W * 0.22);
   const bh = 16;
-  ctx.fillStyle = '#c62a1e';
-  ctx.beginPath();
-  ctx.roundRect(x0, y0 - 3, 16, 22, 3);
-  ctx.fill();
-  ctx.fillStyle = '#d9b020';
-  ctx.fillRect(x0 + 9, y0 - 6, 5, 4);
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath();
-  ctx.roundRect(x0 + 24, y0, bw, bh, 6);
-  ctx.fill();
   const f = game.fuel;
   const blink = f < 0.2 && Math.floor(game.time * 4) % 2 === 0;
-  ctx.fillStyle = f > 0.5 ? '#5cc43a' : f > 0.2 ? '#e8c020' : blink ? '#ff6a50' : '#c62a1e';
-  if (f > 0) {
+  const level = f > 0.5 ? '#5cc43a' : f > 0.2 ? '#e8c020' : blink ? '#ff6a50' : '#c62a1e';
+  if (isElectric()) {
+    // Akkukuvake: kuori, napa, varauspalkki ja prosentit
+    const aw = bw + 20;
+    const ah = 24;
+    const ay = y0 - 4;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.beginPath();
-    ctx.roundRect(x0 + 26, y0 + 2, (bw - 4) * f, bh - 4, 4);
+    ctx.roundRect(x0, ay, aw, ah, 5);
     ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.roundRect(x0 + aw + 1, ay + 7, 5, ah - 14, 2);
+    ctx.fill();
+    if (f > 0) {
+      ctx.fillStyle = level;
+      ctx.beginPath();
+      ctx.roundRect(x0 + 4, ay + 4, (aw - 8) * f, ah - 8, 3);
+      ctx.fill();
+    }
+    ctx.shadowColor = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur = 3;
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 14px system-ui, sans-serif';
+    ctx.fillText(`⚡ ${Math.ceil(f * 100)} %`, x0 + aw / 2, ay + ah / 2 + 1);
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  } else {
+    ctx.fillStyle = '#c62a1e';
+    ctx.beginPath();
+    ctx.roundRect(x0, y0 - 3, 16, 22, 3);
+    ctx.fill();
+    ctx.fillStyle = '#d9b020';
+    ctx.fillRect(x0 + 9, y0 - 6, 5, 4);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.roundRect(x0 + 24, y0, bw, bh, 6);
+    ctx.fill();
+    ctx.fillStyle = level;
+    if (f > 0) {
+      ctx.beginPath();
+      ctx.roundRect(x0 + 26, y0 + 2, (bw - 4) * f, bh - 4, 4);
+      ctx.fill();
+    }
   }
 
   // Kolikot

@@ -387,6 +387,12 @@ class Sound {
   }
 
   fuel() {
+    if (this.mode === 'electric') {
+      // Latausääni: nouseva kolmisointu ja sähköinen surahdus
+      [660, 880, 1320].forEach((f, i) => this.beep(f, 0.18, 'sine', 0.12, i * 0.07));
+      this.beep(120, 0.4, 'sawtooth', 0.05, 0, 240);
+      return;
+    }
     this.beep(330, 0.35, 'triangle', 0.2, 0, 880);
     // Lorina tankkiin
     if (!this.ctx) return;
