@@ -228,6 +228,8 @@ function startRun() {
   sound.setMuted(save.muted);
   buildWorld(save.level);
   game.state = 'playing';
+  game.sputtered = false;
+  sound.start();
   hideOverlay();
   document.body.classList.add('driving');
   if (!save.tips.help) {
@@ -435,7 +437,7 @@ function step() {
       const p = car.position;
       game.floaters.push({ x: p.x, y: p.y + 2.6, text: `VAIHE ${st + 1}  +${bonus}`, t: 0, color: '#ffb347' });
       showToast(`Vaihe ${st + 1} – maasto vaikeutuu!`, 2.5);
-      sound.coin(100);
+      sound.stage();
     }
 
     // Polttoaine
@@ -467,6 +469,7 @@ function step() {
       game.airTime += DT;
       game.flipAcc += car.chassis.getAngularVelocity() * DT;
     } else if (game.airTime > 0) {
+      if (game.airTime > 0.25) sound.land(game.airTime / 1.5);
       const flips = Math.floor((Math.abs(game.flipAcc) + 0.6) / (Math.PI * 2));
       const p = car.position;
       if (flips > 0 && car.uprightness() > 0.3) {
@@ -507,6 +510,10 @@ function step() {
     if (car.position.y < -500) crash('Putosit!');
 
     // Polttoaine loppu ja auto pysähtynyt
+    if (noFuel && !game.sputtered) {
+      game.sputtered = true;
+      sound.sputter();
+    }
     if (noFuel && Math.abs(car.forwardSpeed()) < 0.5) game.emptyTimer += DT;
     else game.emptyTimer = 0;
     if (game.emptyTimer > 2) crash('Polttoaine loppui!');
@@ -880,6 +887,8 @@ function updateEffects(dt) {
   const throttle = game.fuel > 0 && (inp.gas || inp.brake) ? 1 : 0;
   sound.engine(rpm, throttle, active && game.fuel > 0, game.low);
   sound.winch(!!car.winchTarget && game.state === 'playing');
+  const x = car.position.x;
+  sound.road(active ? car.forwardSpeed() : 0, game.terrain.isRocky(x), car.airborne);
 }
 
 // ---------- Silmukka ----------

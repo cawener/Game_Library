@@ -17,6 +17,7 @@ const TIRE_SIZES = [
 // Yli 35" renkaat eivät mahdu vakiokoteloihin: kori nousee automaattisesti
 // niin, että renkaan yläreuna pysyy samalla kohdalla (korirunkokorotus).
 const TIRE_FIT_R = 0.445;
+const BUMP_STOP_TRAVEL = 0.13; // suurin jousto ylöspäin lepoasennosta (m)
 
 // Korotussarja: 0, 2", 4", 6" (metreinä). Pyörät alemmas koriin nähden.
 const LIFT_KITS = [0, 0.05, 0.1, 0.15];
@@ -114,7 +115,7 @@ class Vehicle {
     // Metalli kiveä vasten liukuu: pieni kitka.
     part([[-2.02, -0.1], [-1.78, -0.3], [1.62, -0.3], [1.76, -0.14], [1.76, 0.3], [-2.02, 0.3]], 1.8, 0.2, 'chassis');
     // Raskas tikasrunko alhaalla -> matalampi painopiste (päät viistetty)
-    part([[-1.6, -0.34], [-1.45, -0.42], [1.45, -0.42], [1.6, -0.34], [1.6, -0.3], [-1.6, -0.3]], 7, 0.2, 'chassis');
+    part([[-1.6, -0.33], [-1.35, -0.4], [1.35, -0.4], [1.6, -0.33], [1.6, -0.3], [-1.6, -0.3]], 7, 0.2, 'chassis');
     // Hardtop (osuminen maahan kallistuneena = kaatuminen)
     part([[-2.02, 0.3], [0.72, 0.3], [0.66, 1.08], [-1.9, 1.11]], 0.4, 0.4, 'cabin');
     // Puskurit (alakulmat viistetty, liukkaat)
@@ -258,9 +259,39 @@ class Vehicle {
   }
 
   // input = { gas, brake, low, winch: {x,y}|null, noFuel }
+  // Joustonrajoitin: planckin WheelJointissa ei ole rajoja, joten jäykkä
+  // kumivaste estää pyörää painumasta lokasuojan sisään ja runkoa pohjaamasta.
+  bumpStops() {
+    const cfg = this.cfg;
+    const ch = this.chassis;
+    const up = ch.getWorldVector(planck.Vec2(0, 1));
+    const m = ch.getMass();
+    // Vain hitaassa ryöminnässä (kivikko): hypyistä alas tultaessa jäykkä
+    // vaste heittäisi auton katolleen.
+    const v = Math.abs(this.forwardSpeed());
+    const blend = Math.max(0, Math.min(1, (4 - v) / 2));
+    if (blend <= 0) return;
+    const k = m * 220 * blend;
+    const c = m * 20 * blend;
+    this.wheels.forEach((w, i) => {
+      const local = ch.getLocalPoint(w.getPosition());
+      const comp = local.y - (cfg.wheelY + BUMP_STOP_TRAVEL);
+      if (comp <= 0) return;
+      const anchor = ch.getWorldPoint(planck.Vec2(local.x, cfg.wheelY));
+      const vRel = planck.Vec2.dot(
+        planck.Vec2.sub(w.getLinearVelocity(), ch.getLinearVelocityFromWorldPoint(anchor)),
+        up
+      );
+      const f = Math.max(0, k * comp + c * vRel);
+      w.applyForceToCenter(planck.Vec2.mul(up, -f), true);
+      ch.applyForce(planck.Vec2.mul(up, f), anchor, true);
+    });
+  }
+
   update(input) {
     const cfg = this.cfg;
     const r = cfg.wheelRadius;
+    this.bumpStops();
     const low = input.low;
     const torqueMul = low ? cfg.lowTorqueMul : 1;
     let speed = 0;
