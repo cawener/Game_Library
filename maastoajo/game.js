@@ -20,6 +20,7 @@ const save = loadSave();
 const sound = new Sound();
 sound.muted = save.muted;
 sound.setMode(save.engineSound);
+sound.setVolumes(save.vol.engine, save.vol.fx);
 
 const game = {
   state: 'menu', // menu | playing | paused | crashed | over
@@ -175,6 +176,18 @@ function toggleLow() {
   sound.click();
 }
 
+// Liukusäädin muuttui: esimerkkiääni tehosteille.
+let volPreviewT = 0;
+function onVolumeChange(id) {
+  sound.unlock();
+  sound.setVolumes(save.vol.engine, save.vol.fx);
+  const now = performance.now();
+  if (id === 'fx' && now - volPreviewT > 250) {
+    volPreviewT = now;
+    sound.coin(10);
+  }
+}
+
 function setEngineSound(id) {
   sound.unlock();
   save.engineSound = id;
@@ -290,6 +303,7 @@ function showMenu() {
       showMenu();
     },
     onHelp: showHelp,
+    onVolume: onVolumeChange,
     onEngineSound: (id) => {
       setEngineSound(id);
       // Esikuuntelu: lyhyt käynnistys
@@ -355,7 +369,7 @@ function togglePause() {
     };
     const mute = el('button', 'ghost', save.muted ? '🔇 Äänet pois' : '🔊 Äänet päällä');
     mute.onclick = toggleMute;
-    const es = el('button', 'ghost', save.engineSound === 'electric' ? 'Moottori: ⚡ Sähkö' : 'Moottori: 🛢 Diesel');
+    const es = el('button', 'ghost', save.engineSound === 'electric' ? '⚡ Sähkömoottori' : '🛢 Dieselmoottori');
     es.title = 'Moottorin ääni';
     es.onclick = () => {
       setEngineSound(save.engineSound === 'electric' ? 'diesel' : 'electric');
@@ -363,6 +377,7 @@ function togglePause() {
       togglePause();
     };
     actions.append(quit, help, mute, es, cont);
+    box.append(volumeSliders(save, onVolumeChange));
     box.append(actions);
     panel.append(box);
     overlay.classList.remove('hidden');
@@ -423,6 +438,8 @@ function showHelp() {
 
 function hideOverlay() {
   overlay.classList.add('hidden');
+  // Liukusäädin ei saa jäädä kuuntelemaan nuolinäppäimiä ajon aikana.
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
 
 function showToast(text, dur = 2.5) {

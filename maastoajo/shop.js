@@ -59,6 +59,7 @@ function defaultSave() {
     color: 'red',
     muted: false,
     engineSound: 'diesel',
+    vol: { engine: 1, fx: 1 },
     tips: {},
   };
 }
@@ -73,6 +74,7 @@ function loadSave() {
       s.unlocked = { ...raw.unlocked, maaseutu: true };
       s.best = { ...raw.best };
       s.tips = { ...raw.tips };
+      s.vol = { ...defaultSave().vol, ...raw.vol };
     }
     // Vanha versio tallensi vain ennätyksen.
     const old = Number(localStorage.getItem('maastoajo.best'));
@@ -139,6 +141,7 @@ function renderGarage(root, save, handlers) {
     es.append(b);
   }
   wrap.append(es);
+  wrap.append(volumeSliders(save, handlers.onVolume));
 
   // Kentät
   wrap.append(el('h2', null, 'Kenttä'));
@@ -218,4 +221,28 @@ function renderGarage(root, save, handlers) {
   );
   wrap.append(actions);
   root.append(wrap);
+}
+
+// Äänenvoimakkuuden liukusäätimet: moottori ja tehosteet erikseen.
+function volumeSliders(save, onVolume) {
+  const box = el('div', 'volumes');
+  for (const [id, label] of [['engine', 'Moottori'], ['fx', 'Tehosteet']]) {
+    const row = el('label', 'vol-row');
+    const val = el('span', 'vol-val', `${Math.round(save.vol[id] * 100)} %`);
+    const input = el('input');
+    input.type = 'range';
+    input.min = 0;
+    input.max = 100;
+    input.step = 5;
+    input.value = Math.round(save.vol[id] * 100);
+    input.oninput = () => {
+      save.vol[id] = input.value / 100;
+      val.textContent = `${input.value} %`;
+      onVolume(id);
+    };
+    input.onchange = () => writeSave(save);
+    row.append(el('small', null, label), input, val);
+    box.append(row);
+  }
+  return box;
 }

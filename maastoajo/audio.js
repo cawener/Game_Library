@@ -25,7 +25,19 @@ class Sound {
     this.lastT = 0;
     this.started = false;
     this.mode = 'diesel'; // 'diesel' | 'electric'
+    this.volEngine = 1;
+    this.volFx = 1;
     this.eSpeed = 0;
+  }
+
+  // Voimakkuudet 0..1 erikseen moottorille ja tehosteille.
+  setVolumes(engine, fx) {
+    this.volEngine = engine;
+    this.volFx = fx;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.engineBus.gain.setTargetAtTime(engine * engine, t, 0.03);
+    this.fxBus.gain.setTargetAtTime(fx * fx, t, 0.03);
   }
 
   setMode(mode) {
@@ -52,6 +64,13 @@ class Sound {
     comp.threshold.value = -16;
     comp.ratio.value = 4;
     this.master.connect(comp).connect(ctx.destination);
+    // Erilliset kanavat: moottori ja tehosteet
+    this.engineBus = ctx.createGain();
+    this.engineBus.gain.value = this.volEngine ** 2;
+    this.engineBus.connect(this.master);
+    this.fxBus = ctx.createGain();
+    this.fxBus.gain.value = this.volFx ** 2;
+    this.fxBus.connect(this.master);
 
     // Valkoinen kohina (silmukka) ja ruskea kohina
     const len = ctx.sampleRate * 2;
@@ -76,7 +95,7 @@ class Sound {
     // --- Moottori ---
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0;
-    this.engineGain.connect(this.master);
+    this.engineGain.connect(this.engineBus);
 
     // Pakoputken pulssit: harmoniset vaimenevat hitaasti -> karhea diesel
     const n = 24;
@@ -139,7 +158,7 @@ class Sound {
     this.roadFilter.Q.value = 0.8;
     this.roadGain = ctx.createGain();
     this.roadGain.gain.value = 0;
-    loop(this.noise).connect(this.roadFilter).connect(this.roadGain).connect(this.master);
+    loop(this.noise).connect(this.roadFilter).connect(this.roadGain).connect(this.fxBus);
 
     // --- Vinssi: sähkömoottorin ulina + rattaiden räksytys ---
     this.winchGain = ctx.createGain();
@@ -156,7 +175,7 @@ class Sound {
     const wDepth = ctx.createGain();
     wDepth.gain.value = 0.4;
     wLfo.connect(wDepth).connect(wAm.gain);
-    this.winchOsc.connect(wf).connect(wAm).connect(this.winchGain).connect(this.master);
+    this.winchOsc.connect(wf).connect(wAm).connect(this.winchGain).connect(this.fxBus);
     this.winchOsc.start();
     wLfo.start();
 
@@ -170,7 +189,7 @@ class Sound {
     const ctx = this.ctx;
     this.eGain = ctx.createGain();
     this.eGain.gain.value = 0;
-    this.eGain.connect(this.master);
+    this.eGain.connect(this.engineBus);
     const osc = (type, gain) => {
       const o = ctx.createOscillator();
       o.type = type;
@@ -340,7 +359,7 @@ class Sound {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g).connect(this.fxBus);
     src.start(t, Math.random() * 1.5, 0.25);
     this.beep(freq, 0.16, 'sine', vol * 1.2, when, freq * 0.5);
   }
@@ -369,7 +388,7 @@ class Sound {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.005);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(this.fxBus);
     o.start(t);
     o.stop(t + dur + 0.02);
   }
@@ -407,7 +426,7 @@ class Sound {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.12, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g).connect(this.fxBus);
     src.start(t, 0, 0.6);
   }
 
@@ -443,7 +462,7 @@ class Sound {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.6, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.8);
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g).connect(this.fxBus);
     src.start(t, 0, 0.9);
     this.thump(0.5, 55);
     // Lasinsirpaleet
