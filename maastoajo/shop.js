@@ -22,9 +22,9 @@ const UPGRADES = [
   {
     id: 'tires',
     name: 'Renkaat',
-    max: 2,
-    prices: [1200, 3500],
-    info: (l) => `${TIRE_SIZES[l].inch}" maastorenkaat`,
+    max: TIRE_SIZES.length - 1,
+    prices: [1200, 3500, 5500, 8000, 11000, 15000],
+    info: (l) => `${TIRE_SIZES[l].inch}" ${TIRE_SIZES[l].inch > 35 ? 'mutarenkaat, kori nostettu' : 'maastorenkaat'}`,
   },
   {
     id: 'lift',

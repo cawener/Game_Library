@@ -138,6 +138,18 @@ document.getElementById('btn-low').addEventListener('pointerdown', (e) => {
 });
 document.getElementById('btn-pause').addEventListener('click', togglePause);
 document.getElementById('btn-help').addEventListener('click', showHelp);
+const soundBtn = document.getElementById('btn-sound');
+soundBtn.addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  sound.unlock();
+  toggleMute();
+});
+function updateSoundButton() {
+  soundBtn.textContent = save.muted ? '🔇' : '🔊';
+  soundBtn.classList.toggle('off', save.muted);
+  soundBtn.title = save.muted ? 'Äänet pois (M)' : 'Äänet päällä (M)';
+}
+updateSoundButton();
 
 if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
   document.body.classList.add('touch');
@@ -166,7 +178,12 @@ function toggleMute() {
   save.muted = !save.muted;
   sound.setMuted(save.muted);
   writeSave(save);
+  updateSoundButton();
   if (game.state === 'menu') showMenu();
+  else if (game.state === 'paused') {
+    game.state = 'playing';
+    togglePause();
+  } else showToast(save.muted ? 'Äänet pois' : 'Äänet päällä', 1.2);
 }
 
 // ---------- Maailma ja ajo ----------
@@ -320,7 +337,9 @@ function togglePause() {
       game.state = 'playing';
       showHelp();
     };
-    actions.append(quit, help, cont);
+    const mute = el('button', 'ghost', save.muted ? '🔇 Äänet pois' : '🔊 Äänet päällä');
+    mute.onclick = toggleMute;
+    actions.append(quit, help, mute, cont);
     box.append(actions);
     panel.append(box);
     overlay.classList.remove('hidden');
@@ -337,7 +356,7 @@ const HELP_ROWS = [
   ['↑ / W', 'Vinssi: vetää kohti lähintä puuta (ostettava tallista)'],
   ['Esc / P', 'Tauko'],
   ['H', 'Tämä ohje'],
-  ['M', 'Äänet päälle/pois'],
+  ['M / 🔊', 'Äänet päälle/pois (myös yläkulman napista)'],
 ];
 const HELP_TIPS = [
   'Kerää polttoainekanistereita, muuten matka loppuu.',
@@ -605,7 +624,7 @@ function drawPreview() {
   const g = pc.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, cw, ch);
-  const s = Math.min(cw / 4.6, ch / 2.6);
+  const s = Math.min(cw / 4.6, ch / (2.6 + game.car.cfg.rideHeight * 1.2));
   const car = game.car;
   const c = car.lerped(0, game.alpha);
   g.fillStyle = 'rgba(0,0,0,0.15)';
@@ -616,7 +635,7 @@ function drawPreview() {
   g.translate(cw / 2, ch - 10);
   g.scale(s, -s);
   // Kori aina vaakatasossa ja maanpinnan päällä.
-  g.translate(-c.x, -(c.y - 0.845 - car.cfg.lift - (car.cfg.wheelRadius - TIRE_SIZES[0].r)));
+  g.translate(-c.x, -(c.y - 0.845 - car.cfg.rideHeight - (car.cfg.wheelRadius - TIRE_SIZES[0].r)));
   car.draw(g, game.alpha);
   g.restore();
 }

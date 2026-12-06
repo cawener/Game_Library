@@ -147,7 +147,13 @@
       width: 44px; height: 44px; border-radius: 10px; border: 0;
       background: rgba(0, 0, 0, 0.3); color: #fff; font-size: 22px; font-weight: 800; display: none;
     }
-    body.driving #btn-pause, body.driving #btn-help { display: block; }
+    #btn-sound {
+      position: fixed; z-index: 2; top: 12px; right: calc(116px + env(safe-area-inset-right));
+      width: 44px; height: 44px; border-radius: 10px; border: 0;
+      background: rgba(0, 0, 0, 0.3); color: #fff; font-size: 20px; display: none;
+    }
+    #btn-sound.off { background: rgba(160, 40, 30, 0.55); }
+    body.driving #btn-pause, body.driving #btn-help, body.driving #btn-sound { display: block; }
     .help-panel .keys {
       display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; text-align: left;
       margin: 14px auto; max-width: 460px; align-items: center;
@@ -169,17 +175,18 @@
   <div id="btn-winch" class="touch-btn">VINSSI</div>
   <button id="btn-pause" aria-label="Tauko">❚❚</button>
   <button id="btn-help" aria-label="Ohjeet">?</button>
+  <button id="btn-sound" aria-label="Äänet">🔊</button>
 
   <div id="overlay" class="hidden">
     <div id="panel"></div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/planck@1.4.2/dist/planck.min.js"></script>
-  <script src="terrain.js?v=7"></script>
-  <script src="vehicle.js?v=7"></script>
-  <script src="pickups.js?v=7"></script>
-  <script src="shop.js?v=7"></script>
-  <script src="audio.js?v=7"></script>
-  <script src="game.js?v=7"></script>
+  <script src="terrain.js?v=8"></script>
+  <script src="vehicle.js?v=8"></script>
+  <script src="pickups.js?v=8"></script>
+  <script src="shop.js?v=8"></script>
+  <script src="audio.js?v=8"></script>
+  <script src="game.js?v=8"></script>
 </body>
 </html>
