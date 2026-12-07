@@ -434,50 +434,6 @@ function drawUnimog(ctx, car) {
   mTail(ctx, car, -2.09, 0.0, -2.04, 0.2);
 }
 
-function drawAtv(ctx, car) {
-  const cfg = car.cfg;
-  const rx = cfg.rearWheelX;
-  const fx = cfg.frontWheelX;
-  const wy = cfg.model.wheelY;
-  // Moottori ja runko
-  mBox(ctx, -0.4, -0.22, 0.35, 0.12, '#2e2e2e');
-  for (let x = -0.3; x < 0.3; x += 0.1) mLine(ctx, [[x, -0.18], [x, 0.08]], '#454545', 0.02);
-  // Telineet
-  mLine(ctx, [[-1.02, 0.36], [-0.45, 0.36]], '#2a2a2a', 0.035);
-  mLine(ctx, [[0.45, 0.36], [0.98, 0.36]], '#2a2a2a', 0.035);
-  for (const x of [-0.95, -0.55, 0.55, 0.92]) mLine(ctx, [[x, 0.25], [x, 0.36]], '#2a2a2a', 0.025);
-  // Lokasuojat: kaaret pyörien yllä
-  ctx.strokeStyle = mPaint(ctx, cfg, 0.0, 0.3);
-  ctx.lineWidth = 0.11;
-  ctx.lineCap = 'round';
-  for (const x of [rx, fx]) {
-    ctx.beginPath();
-    ctx.arc(x, wy, 0.4, Math.PI - 0.15, 0.15, true);
-    ctx.stroke();
-  }
-  ctx.lineCap = 'butt';
-  // Kylkipaneeli, satula, tankki
-  mPoly(ctx, [[-0.55, 0.12], [-0.35, 0.28], [0.4, 0.3], [0.55, 0.14], [0.3, 0.0], [-0.4, 0.0]], mPaint(ctx, cfg, 0.0, 0.3));
-  mPoly(ctx, [[-0.78, 0.3], [-0.74, 0.41], [0.02, 0.43], [0.12, 0.33]], '#1c1c1c', null);
-  mPoly(ctx, [[0.1, 0.33], [0.12, 0.46], [0.42, 0.44], [0.6, 0.3]], mPaint(ctx, cfg, 0.3, 0.46));
-  // Ajaja: istuu satulalla, kädet ohjaustangolla
-  const hip = [-0.3, 0.47];
-  const sh = [-0.2, 0.9];
-  const grip = [0.43, 0.66];
-  mLine(ctx, [hip, [0.12, 0.53], [0.06, 0.12]], '#25313b', 0.1, 'round'); // jalka
-  mLine(ctx, [[0.06, 0.12], [0.16, 0.1]], '#111', 0.06, 'round'); // saapas
-  mLine(ctx, [hip, sh], '#2f3b46', 0.2, 'round'); // vartalo
-  mLine(ctx, [sh, [0.15, 0.7], grip], '#2f3b46', 0.07, 'round'); // käsi
-  mCircle(ctx, -0.14, 1.06, 0.12, cfg.bodyLight);
-  mBox(ctx, -0.08, 1.0, 0.0, 1.09, '#1d2a33');
-  // Ohjaustanko
-  mLine(ctx, [[0.33, 0.42], [0.4, 0.62]], '#222', 0.035);
-  mLine(ctx, [[0.36, 0.63], [0.5, 0.66]], '#111', 0.04, 'round');
-  // Valot
-  mHeadlight(ctx, car, 0.9, 0.12, 0.97, 0.2);
-  mTail(ctx, car, -1.0, 0.12, -0.95, 0.2);
-}
-
 function kirppuRoofY(x) {
   return 1.0 - 0.12 * ((x + 0.35) / 0.6) ** 2;
 }
@@ -544,6 +500,8 @@ function drawKirppu(ctx, car) {
 const CAR_MODELS = {
   bj40: {
     id: 'bj40',
+    voice: { pitch: 1, tone: 1, knock: 1 },
+    horn: [415, 523],
     name: 'Land Cruiser BJ40',
     desc: 'Klassikko. Tasapainoinen ja luotettava.',
     price: 0,
@@ -568,6 +526,8 @@ const CAR_MODELS = {
   },
   niva: {
     id: 'niva',
+    voice: { pitch: 1.25, tone: 1.15, knock: 0.35 },
+    horn: [440, 554],
     name: 'Niva',
     desc: 'Pieni ja kevyt neuvostoklassikko. Ketterä kivikossa.',
     price: 2000,
@@ -600,6 +560,8 @@ const CAR_MODELS = {
   },
   hilux: {
     id: 'hilux',
+    voice: { pitch: 1.08, tone: 1.05, knock: 0.9 },
+    horn: [392, 494],
     name: 'Hilux',
     desc: 'Pitkä lava-auto. Vakaa ja kestävä, iso tankki.',
     price: 3500,
@@ -630,45 +592,10 @@ const CAR_MODELS = {
     height: 1.9,
     draw: drawHilux,
   },
-  monkija: {
-    id: 'monkija',
-    name: 'Mönkijä',
-    desc: 'Kevyt ja nopea, mutta keikkuu helposti. Pieni tankki.',
-    price: 3000,
-    stats: [3, 4, 1],
-    power: 1.0,
-    speed: 1.12,
-    fuel: 0.7,
-    angDamp: 2.5,
-    wheelieStart: 0.6,
-    wheelieGain: 10,
-    reactionCancel: 1,
-    lowTorqueMul: 1.6,
-    tireScale: 0.84,
-    rimMax: 0.21,
-    rearWheelX: -0.7,
-    frontWheelX: 0.7,
-    wheelY: -0.3,
-    fixtures: [
-      [[[-0.95, -0.05], [-0.8, -0.2], [0.8, -0.2], [0.98, -0.02], [0.98, 0.34], [-0.95, 0.34]], 1.2, 0.2, 'chassis'],
-      [[[-0.5, -0.24], [0.45, -0.24], [0.45, -0.05], [-0.5, -0.05]], 14, 0.2, 'chassis'],
-      [[[-0.38, 0.4], [0.1, 0.4], [0.05, 1.12], [-0.25, 1.12]], 0.3, 0.4, 'cabin'],
-    ],
-    arches: [],
-    frame: [-0.7, 0.7, -0.24, -0.16],
-    dirt: [-1.0, 1.0, -0.22, 0.34],
-    hook: [0.98, 0.15],
-    exhaust: [-0.9, 0.1],
-    headlight: [0.95, 0.16],
-    lightbarBeam: [0.4, 0.75],
-    acc: { bull: [1.0, -0.05, 0.3] },
-    rim: { c: '#3a3a3a', ring: '#555' },
-    length: 2.1,
-    height: 1.3,
-    draw: drawAtv,
-  },
   kirppu: {
     id: 'kirppu',
+    voice: { pitch: 1.45, tone: 1.35, knock: 0.25 },
+    horn: [523, 659],
     name: 'Hiekkakirppu',
     desc: 'Baja-kupla: kevyt, pitkä jousto ja kova huippunopeus.',
     price: 4500,
@@ -703,6 +630,8 @@ const CAR_MODELS = {
   },
   monster: {
     id: 'monster',
+    voice: { pitch: 0.85, tone: 0.85, knock: 0.3 },
+    horn: [262, 330, 392],
     name: 'Minimonsteri',
     desc: 'Valtavat renkaat ja pehmeä jousitus. Ajaa minkä yli vain.',
     price: 6500,
@@ -743,6 +672,8 @@ const CAR_MODELS = {
   },
   unimog: {
     id: 'unimog',
+    voice: { pitch: 0.72, tone: 0.8, knock: 1.3 },
+    horn: [196, 247],
     name: 'Unimog',
     desc: 'Portaaliakselit ja valtava vääntö. Hidas mutta pysäyttämätön.',
     price: 9000,
@@ -778,6 +709,8 @@ const CAR_MODELS = {
   },
   cyber: {
     id: 'cyber',
+    voice: { pitch: 1, tone: 1, knock: 1 },
+    horn: [494, 622],
     name: 'Cybertruck',
     desc: 'Teräksinen sähköpickup. Valtava teho, aina sähköllä.',
     price: 12000,
@@ -815,7 +748,7 @@ const CAR_MODELS = {
   },
 };
 
-const CAR_ORDER = ['bj40', 'niva', 'monkija', 'hilux', 'kirppu', 'monster', 'unimog', 'cyber'];
+const CAR_ORDER = ['bj40', 'niva', 'hilux', 'kirppu', 'monster', 'unimog', 'cyber'];
 
 // Monikulmion massa (pinta-ala × tiheys).
 function polyMass(pts, density) {

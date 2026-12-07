@@ -92,6 +92,9 @@ window.addEventListener('keydown', (e) => {
     case 'KeyM':
       toggleMute();
       break;
+    case 'KeyT':
+      honk();
+      break;
     case 'KeyH':
     case 'F1':
       showHelp();
@@ -160,6 +163,23 @@ document.getElementById('btn-low').addEventListener('pointerdown', (e) => {
 });
 document.getElementById('btn-pause').addEventListener('click', togglePause);
 document.getElementById('btn-help').addEventListener('click', showHelp);
+document.getElementById('btn-horn').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  honk();
+});
+
+// Äänitorvi: mallin oma ääni, ja lähistön linnut pelästyvät.
+let hornT = 0;
+function honk() {
+  if (game.state !== 'playing' || game.time - hornT < 0.4) return;
+  hornT = game.time;
+  sound.unlock();
+  sound.horn(game.cfg.model.horn);
+  const x = game.car.position.x;
+  for (const b of game.birds) {
+    if (!b.fly && Math.abs(b.x - x) < 30) b.delay = Math.min(b.delay, Math.random() * 0.25), (b.scare = true);
+  }
+}
 const soundBtn = document.getElementById('btn-sound');
 soundBtn.addEventListener('click', (e) => {
   e.currentTarget.blur();
@@ -266,6 +286,9 @@ function buildWorld(levelId, fixedSeed) {
   game.floaters = [];
   game.particles = [];
   game.birds = [];
+  game.crates = [];
+  game.crateNextX = SPAWN_X + 40 + Math.random() * 40;
+  sound.voice = cfg.model.voice || { pitch: 1, tone: 1, knock: 1 };
   game.birdNextX = SPAWN_X + 25 + Math.random() * 30;
   game.combo = 0;
   game.comboT = 0;
@@ -408,6 +431,10 @@ function commitRun() {
       game.newRecord = true;
     }
   }
+  const cs = (save.carStats[save.car] = save.carStats[save.car] || { best: 0, km: 0, runs: 0 });
+  cs.best = Math.max(cs.best, game.distance);
+  cs.km += game.distance / 1000;
+  cs.runs += 1;
   writeSave(save);
 }
 
@@ -594,6 +621,7 @@ const HELP_ROWS = [
   ['H', 'Tämä ohje'],
   ['M / 🔊', 'Äänet päälle/pois (myös yläkulman napista)'],
   ['R', 'Uusi yritys (tauolla tai ajon jälkeen)'],
+  ['T / 📯', 'Äänitorvi – jokaisella autolla oma'],
 ];
 const HELP_TIPS = [
   'Kerää polttoainekanistereita, muuten matka loppuu.',
@@ -696,6 +724,8 @@ function step() {
       const v = Math.abs(car.forwardSpeed());
       car.dirt = Math.min(1, car.dirt + (DIRT_RATE[surf] || 0.003) * Math.min(1.5, v / 6 + spin / 4) * DT);
     }
+
+    updateCrates();
 
     // Kolikkosarja katkeaa tauossa
     if (game.combo > 0) {
@@ -1062,6 +1092,7 @@ function render() {
   ctx.scale(ppm, -ppm);
   ctx.translate(-camX, -camY);
   drawBirds(xMin, xMax);
+  drawCrates(xMin, xMax);
   drawParticles();
   car.draw(ctx, game.alpha);
   ctx.restore();
@@ -1390,6 +1421,95 @@ function drawGauge(cx, cy, r) {
   ctx.restore();
 }
 
+// ---------- Puulaatikot ----------
+// Kevyitä fysiikkalaatikoita maastossa: rytinällä läpi, palkkioksi kolikoita.
+const CRATE = 0.55; // sivun pituus (m)
+const CRATE_COINS = 10;
+
+function addCrate(x, y) {
+  const body = game.world.createBody({ type: 'dynamic', position: planck.Vec2(x, y), angularDamping: 0.3 });
+  body.createFixture(new planck.Box(CRATE / 2, CRATE / 2), { density: 0.35, friction: 0.6, userData: 'crate' });
+  body.setSleepingAllowed(true);
+  game.crates.push({ body, hit: false, x0: x, seed: Math.random() });
+}
+
+function updateCrates() {
+  const t = game.terrain;
+  const x = game.car.position.x;
+  while (game.crateNextX < x + 45) {
+    const cx = game.crateNextX;
+    game.crateNextX += 70 + Math.random() * 110;
+    if (t.isRocky(cx) || t.isRocky(cx + 2)) continue;
+    // Tasainen kohta: pino tai rivi
+    const slope = Math.abs(t.heightAt(cx + 1) - t.heightAt(cx - 1)) / 2;
+    if (slope > 0.25) continue;
+    const kind = Math.random();
+    const gy = (xx) => t.heightAt(xx) + CRATE / 2 + 0.01;
+    if (kind < 0.4) {
+      addCrate(cx, gy(cx));
+      addCrate(cx + CRATE + 0.02, gy(cx + CRATE + 0.02));
+      addCrate(cx + CRATE / 2, Math.max(gy(cx), gy(cx + CRATE)) + CRATE + 0.01);
+    } else if (kind < 0.75) {
+      for (let i = 0; i < 3; i++) addCrate(cx + i * (CRATE + 0.02), gy(cx + i * (CRATE + 0.02)));
+    } else addCrate(cx, gy(cx));
+  }
+  for (const c of game.crates) {
+    if (c.hit) continue;
+    const v = c.body.getLinearVelocity().length();
+    if (v > 2.2 || Math.abs(c.body.getAngle()) > 0.6) {
+      c.hit = true;
+      game.runCoins += CRATE_COINS;
+      game.run.crates = (game.run.crates || 0) + 1;
+      const p = c.body.getPosition();
+      game.floaters.push({ x: p.x, y: p.y + 0.8, text: `RYTINÄ +${CRATE_COINS}`, t: 0, color: '#ffcf7a' });
+      sound.thump(0.25, 220);
+      sound.tick(0.12, 1800, 0.05);
+      for (let i = 0; i < 8; i++) {
+        game.particles.push({
+          x: p.x, y: p.y, vx: (Math.random() - 0.3) * 5, vy: 1 + Math.random() * 3, t: 0,
+          life: 0.6 + Math.random() * 0.4, size: 0.04 + Math.random() * 0.05, color: '#b98a4e',
+        });
+      }
+    }
+  }
+  // Taakse jääneet pois
+  game.crates = game.crates.filter((c) => {
+    if (c.body.getPosition().x > x - 30 && c.body.getPosition().y > -400) return true;
+    game.world.destroyBody(c.body);
+    return false;
+  });
+}
+
+function drawCrates(xMin, xMax) {
+  const h = CRATE / 2;
+  for (const c of game.crates) {
+    const p = c.body.getPosition();
+    if (p.x < xMin - 1 || p.x > xMax + 1) continue;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(c.body.getAngle());
+    ctx.fillStyle = c.hit ? '#a0763e' : '#b98a4e';
+    ctx.fillRect(-h, -h, CRATE, CRATE);
+    ctx.strokeStyle = '#6e4a22';
+    ctx.lineWidth = 0.04;
+    ctx.strokeRect(-h + 0.02, -h + 0.02, CRATE - 0.04, CRATE - 0.04);
+    // Laudat ja vinotuki
+    ctx.lineWidth = 0.02;
+    ctx.beginPath();
+    for (const y of [-h / 3, h / 3]) {
+      ctx.moveTo(-h + 0.03, y);
+      ctx.lineTo(h - 0.03, y);
+    }
+    ctx.stroke();
+    ctx.lineWidth = 0.05;
+    ctx.beginPath();
+    ctx.moveTo(-h + 0.05, -h + 0.05);
+    ctx.lineTo(h - 0.05, h - 0.05);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 // ---------- Linnut ----------
 // Parvia maassa; ne pyrähtävät lentoon, kun auto lähestyy.
 const BIRD_LOOK = {
@@ -1420,7 +1540,7 @@ function updateBirds(dt) {
     if (!b.fly) {
       b.ph += dt * (2 + Math.random());
       const near = b.x - cx;
-      if (near < 9 + speed * 0.6 && near > -4 && (speed > 0.5 || near < 4)) {
+      if (b.scare || (near < 9 + speed * 0.6 && near > -4 && (speed > 0.5 || near < 4))) {
         b.delay -= dt;
         if (b.delay <= 0) {
           b.fly = true;

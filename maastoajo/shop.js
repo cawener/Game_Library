@@ -84,6 +84,7 @@ function defaultSave() {
     color: 'red',
     car: 'bj40',
     cars: { bj40: true },
+    carStats: {},
     muted: false,
     engineSound: 'diesel',
     vol: { engine: 1, fx: 1 },
@@ -111,6 +112,12 @@ function loadSave() {
       s.missionsDone = Array.isArray(raw.missionsDone) ? raw.missionsDone : [];
       s.daily = { ...defaultSave().daily, ...raw.daily };
       s.cars = { ...raw.cars, bj40: true };
+      s.carStats = { ...raw.carStats };
+      // Poistettu malli: hinta palautetaan
+      if (s.cars.monkija) {
+        delete s.cars.monkija;
+        s.coins += 3000;
+      }
     }
     // Vanha versio tallensi vain ennätyksen.
     const old = Number(localStorage.getItem('maastoajo.best'));
@@ -207,6 +214,8 @@ function renderGarage(root, save, handlers) {
       st.append(row);
     });
     card.append(st);
+    const cs = save.carStats[id];
+    if (owned && cs && cs.runs) card.append(el('small', 'car-rec', `Paras ${cs.best} m · ${cs.km.toFixed(1)} km ajettu`));
     const btn = el('button');
     if (owned) {
       btn.textContent = save.car === id ? 'Valittu' : 'Valitse';
@@ -343,7 +352,7 @@ function renderGarage(root, save, handlers) {
     el(
       'p',
       'help',
-      'Kaasu → / D · Jarru ja peruutus ← / A · Alavaihde 4L ↓ / S · Vinssi ↑ / W · Tauko Esc · Ohjeet H'
+      'Kaasu → / D · Jarru ja peruutus ← / A · Alavaihde 4L ↓ / S · Vinssi ↑ / W · Torvi T · Tauko Esc · Ohjeet H'
     )
   );
   wrap.append(actions);

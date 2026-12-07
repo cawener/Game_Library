@@ -50,6 +50,10 @@ const BODY_COLORS = {
   green: { name: 'Mist Green', c: ['#5f7f62', '#78997a', '#45604a'] },
   beige: { name: 'Beige', c: ['#c4b08a', '#d8c8a4', '#9f8b66'] },
   yellow: { name: 'Mustard', c: ['#c99a2e', '#dcb24a', '#a07a20'] },
+  orange: { name: 'Oranssi', c: ['#d0661e', '#e38038', '#a24c12'] },
+  olive: { name: 'Oliivi', c: ['#5c5f3a', '#74784c', '#43462a'] },
+  white: { name: 'Valkoinen', c: ['#e4e2da', '#f4f2ec', '#b8b5aa'] },
+  black: { name: 'Musta', c: ['#2c2d30', '#46474b', '#1a1b1d'] },
 };
 
 // Päivitystasot ja automalli -> ajoarvot.

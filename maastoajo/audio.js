@@ -96,6 +96,8 @@ class Sound {
     this.volEngine = 1;
     this.volFx = 1;
     this.eSpeed = 0;
+    // Automallin äänen luonne: kierrosten sävelkorkeus, pakoputken sointi, nakutus
+    this.voice = { pitch: 1, tone: 1, knock: 1 };
   }
 
   // Voimakkuudet 0..1 erikseen moottorille ja tehosteille.
@@ -424,13 +426,14 @@ class Sound {
     const load = shifting ? 0.15 : throttle;
 
     const r01 = Math.max(0, (this.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM));
-    const rate = Math.max(0.05, this.rpm / DIESEL_BASE_RPM);
+    const V = this.voice;
+    const rate = Math.max(0.05, (this.rpm / DIESEL_BASE_RPM) * V.pitch);
     this.exhSrc.playbackRate.setTargetAtTime(rate, t, 0.03);
     this.knockSrc.playbackRate.setTargetAtTime(rate, t, 0.03);
-    this.exhaust.frequency.setTargetAtTime(380 + r01 * 450 + load * 350, t, 0.05);
+    this.exhaust.frequency.setTargetAtTime((380 + r01 * 450 + load * 350) * V.tone, t, 0.05);
     this.exhGain.gain.setTargetAtTime(0.6 + load * 0.3, t, 0.05);
     // Diesel nakuttaa hieman tyhjäkäynnillä ja kuormassa matalilla kierroksilla
-    this.knockLevel.gain.setTargetAtTime(running ? (1.5 + load * 0.7) * (1 - r01 * 0.55) : 0, t, 0.05);
+    this.knockLevel.gain.setTargetAtTime(running ? (1.5 + load * 0.7) * (1 - r01 * 0.55) * V.knock : 0, t, 0.05);
     this.intakeGain.gain.setTargetAtTime(running ? 0.03 + load * (0.08 + r01 * 0.15) : 0, t, 0.08);
     this.intakeFilter.frequency.setTargetAtTime(300 + r01 * 900, t, 0.1);
     const g = running && this.started ? 0.16 + load * 0.12 + r01 * 0.06 : 0;
@@ -468,6 +471,7 @@ class Sound {
 
   // Lyhyt suodatettu kohinanaksahdus (kivi, oksa, lumi).
   tick(vol, freq, dur) {
+    if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
@@ -523,6 +527,30 @@ class Sound {
         src.connect(f).connect(g).connect(this.fxBus);
         src.start(t, Math.random() * 1.5, 0.06);
       }
+    }
+  }
+
+  // Äänitorvi: freqs = sävelet (sointu), dur sekunteina.
+  horn(freqs = [415, 523], dur = 0.45) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 900;
+    f.Q.value = 0.7;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.16 / Math.sqrt(freqs.length), t + 0.02);
+    g.gain.setValueAtTime(0.16 / Math.sqrt(freqs.length), t + dur - 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    f.connect(g).connect(this.fxBus);
+    for (const fr of freqs) {
+      const o = this.ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = fr;
+      o.connect(f);
+      o.start(t);
+      o.stop(t + dur + 0.02);
     }
   }
 

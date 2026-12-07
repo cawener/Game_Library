@@ -193,7 +193,12 @@
       background: rgba(0, 0, 0, 0.3); color: #fff; font-size: 20px; display: none;
     }
     #btn-sound.off { background: rgba(160, 40, 30, 0.55); }
-    body.driving #btn-pause, body.driving #btn-help, body.driving #btn-sound { display: block; }
+    #btn-horn {
+      position: fixed; z-index: 2; top: 12px; right: calc(168px + env(safe-area-inset-right));
+      width: 44px; height: 44px; border-radius: 10px; border: 0;
+      background: rgba(0, 0, 0, 0.3); color: #fff; font-size: 20px; display: none;
+    }
+    body.driving #btn-pause, body.driving #btn-help, body.driving #btn-sound, body.driving #btn-horn { display: block; }
     .help-panel .keys {
       display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; text-align: left;
       margin: 14px auto; max-width: 460px; align-items: center;
@@ -216,19 +221,20 @@
   <button id="btn-pause" aria-label="Tauko">❚❚</button>
   <button id="btn-help" aria-label="Ohjeet">?</button>
   <button id="btn-sound" aria-label="Äänet">🔊</button>
+  <button id="btn-horn" aria-label="Äänitorvi" title="Äänitorvi (T)">📯</button>
 
   <div id="overlay" class="hidden">
     <div id="panel"></div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/planck@1.4.2/dist/planck.min.js"></script>
-  <script src="terrain.js?v=19"></script>
-  <script src="vehicle.js?v=19"></script>
-  <script src="models.js?v=19"></script>
-  <script src="pickups.js?v=19"></script>
-  <script src="missions.js?v=19"></script>
-  <script src="shop.js?v=19"></script>
-  <script src="audio.js?v=19"></script>
-  <script src="game.js?v=19"></script>
+  <script src="terrain.js?v=20"></script>
+  <script src="vehicle.js?v=20"></script>
+  <script src="models.js?v=20"></script>
+  <script src="pickups.js?v=20"></script>
+  <script src="missions.js?v=20"></script>
+  <script src="shop.js?v=20"></script>
+  <script src="audio.js?v=20"></script>
+  <script src="game.js?v=20"></script>
 </body>
 </html>
