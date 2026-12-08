@@ -530,6 +530,28 @@ class Sound {
     }
   }
 
+  // Mudan litinä / suon lotina / hangen narskahdus kuopassa.
+  squelch(kind) {
+    if (!this.ctx) return;
+    if (kind === 'snow' || kind === 'sand') {
+      this.tick(0.05 + Math.random() * 0.05, kind === 'snow' ? 2600 : 1600, 0.06);
+      return;
+    }
+    const t = this.ctx.currentTime;
+    const f0 = 180 + Math.random() * 160;
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * (kind === 'bog' ? 2.2 : 0.5), t + 0.09);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.05, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    o.connect(g).connect(this.fxBus);
+    o.start(t);
+    o.stop(t + 0.15);
+  }
+
   // Äänitorvi: freqs = sävelet (sointu), dur sekunteina.
   horn(freqs = [415, 523], dur = 0.45) {
     if (!this.ctx) return;

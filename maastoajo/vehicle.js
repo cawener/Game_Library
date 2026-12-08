@@ -351,6 +351,24 @@ class Vehicle {
       // Alavaihteella moottorijarrutus pitää auton paikallaan rinteessä.
       torque = cfg.motorTorque * 0.8;
     }
+    // Upottava kuoppa (muta, suo, hiekka, hanki): 4H-vaihteella moottori sakkaa
+    // ja auto juuttuu; 4L:n vääntö riittää. Lisäksi muta imee autoa paikalleen.
+    const mud = input.mud || 0;
+    this.inMud = mud;
+    if (mud > 0) {
+      // 4H: renkaat sutivat ja kaivautuvat -> vääntö katoaa ja auto uppoaa syvemmälle
+      const spin = (gas || reverse) && !low ? 1 : 0;
+      if (spin) torque *= Math.max(0.05, 1 - 1.3 * mud);
+      // Vinssi vetää auton ylös kuopasta, jolloin renkaat eivät kaivaudu.
+      const dig = spin && !(input.winch && cfg.hasWinch);
+      const v = this.chassis.getLinearVelocity();
+      const sp = v.length();
+      if (sp > 0.02) {
+        // Imu + vauhdissa kasvava vastus (roiske hidastaa rajusti)
+        const F = this.totalMass() * 10 * mud * ((input.mudResist || 0.6) * Math.tanh(sp / 0.25) + 0.02 * sp * sp) * (dig ? 1.9 : 0.8);
+        this.chassis.applyForceToCenter(planck.Vec2((-v.x / sp) * F, (-v.y / sp) * F * 0.5), true);
+      }
+    }
     for (const j of this.joints) {
       j.setMotorSpeed(speed);
       j.setMaxMotorTorque(torque);

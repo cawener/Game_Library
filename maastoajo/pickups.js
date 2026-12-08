@@ -25,9 +25,10 @@ class Pickups {
     while (Math.min(this.nextCoinX, this.nextFuelX) < x + 120) {
       if (this.nextFuelX <= this.nextCoinX) {
         const fx = this.nextFuelX;
-        this.items.push({ type: 'fuel', x: fx, y: t.heightAt(fx) + 0.9, taken: false });
+        this.items.push({ type: 'fuel', x: fx, y: t.surfaceAt(fx) + 0.9, taken: false });
         const d = t.difficulty(fx);
-        this.nextFuelX += 240 + 230 * d + this.rng() * 70;
+        // Vaiheesta 4 alkaen kanisterit harvenevat
+        this.nextFuelX += (240 + 230 * d + this.rng() * 70) * (1 + 0.3 * t.extraHard(fx));
         if (Math.abs(this.nextCoinX - fx) < 8) this.nextCoinX = fx + 8;
       } else {
         const x0 = this.nextCoinX;
@@ -37,7 +38,7 @@ class Pickups {
         for (let i = 0; i < n; i++) {
           const cx = x0 + i * 1.4;
           const arc = lift * Math.sin((i / (n - 1)) * Math.PI);
-          this.items.push({ type: 'coin', value, x: cx, y: t.heightAt(cx) + 0.95 + arc, taken: false });
+          this.items.push({ type: 'coin', value, x: cx, y: t.surfaceAt(cx) + 0.95 + arc, taken: false });
         }
         this.nextCoinX = x0 + n * 1.4 + 45 + this.rng() * 70;
       }

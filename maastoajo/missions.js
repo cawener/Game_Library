@@ -16,6 +16,8 @@ const MISSION_BASE = [
   { type: 'rocks', v: 3, reward: 300 },
   { type: 'coins', v: 700, reward: 400 },
   { type: 'stage', v: 5, reward: 500 },
+  { type: 'pits', v: 2, reward: 300 },
+  { type: 'crates', v: 6, reward: 250 },
 ];
 
 const MISSION_TEXT = {
@@ -26,6 +28,8 @@ const MISSION_TEXT = {
   stage: (v) => `Pääse vaiheeseen ${v}`,
   flips: (v) => (v === 1 ? 'Tee voltti' : `Tee ${v} volttia yhdellä ajolla`),
   rocks: (v) => `Selviä ${v} kivikon läpi yhdellä ajolla`,
+  pits: (v) => `Selviä ${v} mutakuopan tai hangen läpi yhdellä ajolla`,
+  crates: (v) => `Riko ${v} puulaatikkoa yhdellä ajolla`,
 };
 
 // i:s tehtävä: peruslista toistuu kasvavin tavoittein.
@@ -34,7 +38,7 @@ function missionAt(i) {
   const m = MISSION_BASE[i % n];
   const round = Math.floor(i / n);
   const mul = 1 + round * 0.6;
-  const v = m.type === 'stage' || m.type === 'flips' || m.type === 'rocks' ? m.v + round * 2 : Math.round(m.v * mul);
+  const v = ['stage', 'flips', 'rocks', 'pits'].includes(m.type) ? m.v + round * 2 : Math.round(m.v * mul);
   return { i, type: m.type, v, reward: Math.round(m.reward * (1 + round * 0.5)), text: MISSION_TEXT[m.type](v) };
 }
 
@@ -65,6 +69,10 @@ function missionValue(type, run) {
       return run.flips;
     case 'rocks':
       return run.rocks;
+    case 'pits':
+      return run.pits || 0;
+    case 'crates':
+      return run.crates || 0;
     default:
       return 0;
   }

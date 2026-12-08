@@ -282,7 +282,10 @@ function buildWorld(levelId, fixedSeed) {
   game.wheelieGrace = 0;
   game.shake = 0;
   game.missionT = 0;
-  game.run = { maxAir: 0, maxWheelie: 0, flips: 0, rocks: 0, picked: 0, newAir: false, newWheelie: false };
+  game.run = { maxAir: 0, maxWheelie: 0, flips: 0, rocks: 0, picked: 0, pits: 0, crates: 0, newAir: false, newWheelie: false };
+  game.mud = 0;
+  game.pit = null;
+  game.pitWarned = null;
   game.floaters = [];
   game.particles = [];
   game.birds = [];
@@ -343,6 +346,8 @@ function runSnapshot() {
     maxWheelie: Math.max(game.run.maxWheelie, game.wheelieDist),
     flips: game.run.flips,
     rocks: game.run.rocks,
+    pits: game.run.pits,
+    crates: game.run.crates || 0,
   };
 }
 
@@ -615,7 +620,7 @@ function togglePause() {
 const HELP_ROWS = [
   ['→ / D', 'Kaasu (ilmassa: keula ylös)'],
   ['← / A', 'Jarru ja peruutus (ilmassa: keula alas)'],
-  ['↓ / S', 'Alavaihde 4L päälle/pois: hidas mutta vahva, kivikoihin'],
+  ['↓ / S', 'Alavaihde 4L päälle/pois: hidas mutta vahva, kivikoihin ja mutaan'],
   ['↑ / W', 'Vinssi: vetää kohti lähintä puuta (ostettava tallista)'],
   ['Esc / P', 'Tauko'],
   ['H', 'Tämä ohje'],
@@ -626,6 +631,7 @@ const HELP_ROWS = [
 const HELP_TIPS = [
   'Kerää polttoainekanistereita, muuten matka loppuu.',
   'Kivikossa: alavaihde, tasainen kaasu, ja peruuta jos jumitut.',
+  'Muta, suo, upottava hiekka ja hanki: 4H-vaihteella renkaat kaivautuvat – kytke 4L tai vedä vinssillä.',
   'Pitkä ilmalento ja voltit antavat bonuskolikoita.',
   'Maasto vaikeutuu 400 m välein (vaihe). Jokaisesta vaiheesta saa bonuksen.',
   'Osta tallista isommat renkaat (35"), korotussarja ja vinssi kivikoita varten.',
@@ -685,8 +691,22 @@ function step() {
   game.anchorInRange = !!anchor;
   const winch = playing && inp.winch && anchor && !noFuel ? anchor : null;
 
+  // Kuinka syvällä pyörät ovat upottavassa kuopassa (0..1)
+  let mud = 0;
+  let pit = null;
+  for (const w of car.wheels) {
+    const wp = w.getPosition();
+    const pt = terrain.pitAt(wp.x);
+    if (!pt) continue;
+    pit = pt;
+    const sub = terrain.pitSurface(pt, wp.x) - (wp.y - cfg.wheelRadius);
+    mud += Math.min(1, Math.max(0, sub / (cfg.wheelRadius * 1.6))) / 2;
+  }
+  game.mud = mud;
+  game.pit = pit;
+
   car.capture();
-  car.update({ gas: inp.gas, brake: inp.brake, low: game.low, winch, noFuel });
+  car.update({ gas: inp.gas, brake: inp.brake, low: game.low, winch, noFuel, mud, mudResist: pit ? pit.resist : 0 });
   game.world.step(DT, 10, 4);
   const x = car.position.x;
   terrain.update(x);
@@ -719,10 +739,10 @@ function step() {
 
     // Lika kertyy maassa ajaessa, eniten sutiessa ja suolla
     if (!car.airborne) {
-      const surf = terrain.isRocky(x) ? 'rock' : LEVEL_SURFACE[game.levelId];
+      const surf = game.pit ? 'mud' : terrain.isRocky(x) ? 'rock' : LEVEL_SURFACE[game.levelId];
       const spin = Math.abs(-car.wheels[0].getAngularVelocity() * cfg.wheelRadius - car.forwardSpeed());
       const v = Math.abs(car.forwardSpeed());
-      car.dirt = Math.min(1, car.dirt + (DIRT_RATE[surf] || 0.003) * Math.min(1.5, v / 6 + spin / 4) * DT);
+      car.dirt = Math.min(1, car.dirt + (DIRT_RATE[surf] || 0.003) * (1 + game.mud * 4) * Math.min(1.5, v / 6 + spin / 4 + game.mud) * DT);
     }
 
     updateCrates();
@@ -822,6 +842,21 @@ function step() {
       if (game.wheelieGrace <= 0 || car.wheelTouch[1] > 0) endWheelie(car);
     }
 
+    // Vinkki ennen upottavaa kuoppaa
+    {
+      const ahead = terrain.pitsInRange(x + 4, x + 28)[0];
+      if (ahead && ahead.start > x && ahead !== game.pitWarned) {
+        game.pitWarned = ahead;
+        const tips = save.tips.pit || 0;
+        if (tips < 6 && !game.low) {
+          showToast(`${PIT_LOOK[ahead.kind].name} edessä! 4L (S / ↓)${cfg.hasWinch ? ' tai vinssi' : ''}`, 3);
+          save.tips.pit = tips + 1;
+          writeSave(save);
+        }
+      }
+      game.run.pits = terrain.pits.filter((p) => p.end < x && p.start > SPAWN_X).length;
+    }
+
     // Vinkki ennen ensimmäistä kivikkoa
     if (!game.rockTipShown && !game.low) {
       const z = terrain.zonesInRange(x, x + 25)[0];
@@ -855,6 +890,9 @@ function step() {
     // Jumissa: auto ei liiku pitkään aikaan (esim. pohjasta kiinni kivessä).
     const moving = car.chassis.getLinearVelocity().length() > 0.3;
     game.stuckTimer = moving ? 0 : game.stuckTimer + DT;
+    if (game.mud > 0.3 && !game.low && game.stuckTimer > 2.5 && game.stuckTimer - DT <= 2.5) {
+      showToast('Juutuit! Kytke 4L (S / ↓)' + (cfg.hasWinch ? ' tai vinssi' : ''), 3);
+    }
     if (game.stuckTimer > 8 && game.stuckTimer - DT <= 8) {
       showToast(cfg.hasWinch ? 'Jumissa? Kokeile vinssiä (↑ / W)' : 'Jumissa? Peruuta ja ota vauhtia', 3);
     }
@@ -961,6 +999,26 @@ function emitDust(car, inp) {
     if (Math.random() > rate || game.particles.length > 180) continue;
     const rocky = t.isRocky(p.x);
     const dir = surf >= 0 ? -1 : 1;
+    const pitHere = t.pitAt(p.x);
+    if (pitHere && game.mud > 0.05) {
+      // Mutaroiske: isoja kokkareita korkealle taakse
+      const L = PIT_LOOK[pitHere.kind];
+      const sy = t.pitSurface(pitHere, p.x);
+      for (let k = 0; k < 2; k++) {
+        game.particles.push({
+          x: p.x + dir * r * 0.5,
+          y: Math.max(sy, gy + 0.08),
+          vx: dir * (1.5 + Math.random() * 3.5) + v.x * 0.2,
+          vy: 2 + Math.random() * 3.5,
+          t: 0,
+          life: 0.7 + Math.random() * 0.5,
+          size: 0.07 + Math.random() * 0.1,
+          color: L.splash,
+          heavy: true,
+        });
+      }
+      continue;
+    }
     game.particles.push({
       x: p.x + dir * r * 0.6,
       y: gy + 0.08,
@@ -977,7 +1035,7 @@ function emitDust(car, inp) {
 function updateParticles(dt) {
   for (const q of game.particles) {
     q.t += dt;
-    q.vy -= (q.smoke ? -0.6 : 6) * dt;
+    q.vy -= (q.smoke ? -0.6 : q.heavy ? 9 : 6) * dt;
     q.vx *= 1 - 1.5 * dt;
     q.x += q.vx * dt;
     q.y += q.vy * dt;
@@ -1095,6 +1153,7 @@ function render() {
   drawCrates(xMin, xMax);
   drawParticles();
   car.draw(ctx, game.alpha);
+  terrain.drawPits(ctx, xMin, xMax, game.time);
   ctx.restore();
 
   drawTimeOfDay(car);
@@ -1439,7 +1498,7 @@ function updateCrates() {
   while (game.crateNextX < x + 45) {
     const cx = game.crateNextX;
     game.crateNextX += 70 + Math.random() * 110;
-    if (t.isRocky(cx) || t.isRocky(cx + 2)) continue;
+    if (t.isRocky(cx) || t.isRocky(cx + 2) || t.pitsInRange(cx - 3, cx + 5).length) continue;
     // Tasainen kohta: pino tai rivi
     const slope = Math.abs(t.heightAt(cx + 1) - t.heightAt(cx - 1)) / 2;
     if (slope > 0.25) continue;
@@ -1453,10 +1512,18 @@ function updateCrates() {
       for (let i = 0; i < 3; i++) addCrate(cx + i * (CRATE + 0.02), gy(cx + i * (CRATE + 0.02)));
     } else addCrate(cx, gy(cx));
   }
+  const wx = game.car.wheels.map((w) => w.getPosition().x);
+  const wMin = Math.min(...wx) + 0.2;
+  const wMax = Math.max(...wx) - 0.2;
   for (const c of game.crates) {
-    if (c.hit) continue;
+    // Auton alle kiilautunut laatikko murskautuu (ei jää pohjasta kiinni).
+    const cp = c.body.getPosition();
+    if (cp.x > wMin && cp.x < wMax && cp.y < game.car.position.y + 0.2) c.smash = true;
+    if (c.hit && !c.smash) continue;
     const v = c.body.getLinearVelocity().length();
-    if (v > 2.2 || Math.abs(c.body.getAngle()) > 0.6) {
+    if (c.smash || v > 2.2 || Math.abs(c.body.getAngle()) > 0.6) {
+      if (c.smash) c.gone = true;
+      if (c.hit) continue;
       c.hit = true;
       game.runCoins += CRATE_COINS;
       game.run.crates = (game.run.crates || 0) + 1;
@@ -1474,7 +1541,7 @@ function updateCrates() {
   }
   // Taakse jääneet pois
   game.crates = game.crates.filter((c) => {
-    if (c.body.getPosition().x > x - 30 && c.body.getPosition().y > -400) return true;
+    if (!c.gone && c.body.getPosition().x > x - 30 && c.body.getPosition().y > -400) return true;
     game.world.destroyBody(c.body);
     return false;
   });
@@ -1527,7 +1594,7 @@ function updateBirds(dt) {
   while (game.birdNextX < cx + 60) {
     const x0 = game.birdNextX;
     game.birdNextX += 70 + Math.random() * 90;
-    if (t.isRocky(x0)) continue;
+    if (t.isRocky(x0) || t.pitsInRange(x0 - 1, x0 + 6).length) continue;
     const n = 3 + Math.floor(Math.random() * 5);
     for (let i = 0; i < n; i++) {
       const x = x0 + i * 0.7 + Math.random() * 0.5;
@@ -1769,6 +1836,11 @@ function drawHud() {
   badge(game.low ? '4L' : '4H', game.low ? '#e07a10' : 'rgba(0,0,0,0.4)');
   const kmh = Math.round(Math.abs(game.car.chassis.getLinearVelocity().x) * 3.6);
   badge(`${kmh} km/h`, 'rgba(0,0,0,0.4)');
+  if (game.pit && game.mud > 0.25) {
+    const name = PIT_LOOK[game.pit.kind].name.toUpperCase();
+    const warn = !game.low && Math.floor(game.time * 3) % 2 === 0;
+    badge(game.low ? name : `${name} – 4L!`, warn ? '#c62a1e' : 'rgba(90,60,30,0.75)');
+  }
   if (game.cfg.hasWinch) {
     if (game.car.winchTarget) badge('VINSSI VETÄÄ', '#2f8f3a');
     else if (game.anchorInRange) badge('VINSSI ↑', '#2f8f3a');
@@ -1833,7 +1905,12 @@ function updateEffects(dt) {
   if (game.state !== 'menu') updateBirds(dt);
   sound.winch(!!car.winchTarget && game.state === 'playing');
   const x = car.position.x;
-  const surface = game.terrain.isRocky(x) ? 'rock' : LEVEL_SURFACE[game.levelId] || 'grass';
+  const surface = game.pit
+    ? PIT_LOOK[game.pit.kind].surface
+    : game.terrain.isRocky(x)
+      ? 'rock'
+      : LEVEL_SURFACE[game.levelId] || 'grass';
+  if (active && game.mud > 0.2 && Math.random() < 0.02 + 0.06 * game.mud * Math.min(1, Math.abs(car.wheelSpeed()) / 3)) sound.squelch(game.pit.kind);
   sound.road(active ? car.forwardSpeed() : 0, surface, car.airborne);
 }
 

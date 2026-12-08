@@ -23,6 +23,7 @@ const LEVELS = {
       { freq: 0.35, a0: 0.05, a1: 0.4 },
     ],
     rocks: { first: 130, gapMin: 200, gapMax: 340, lenMin: 22, lenMax: 48, scale: 1 },
+    pits: { kind: 'mud', first: 420, gapMin: 240, gapMax: 400, lenMin: 9, lenMax: 16, depth: 0.5, depthMax: 1.0, resist: 0.55 },
     trees: { density: 0.45, kinds: ['pine', 'birch', 'spruce'], snow: false },
     colors: {
       skyTop: '#6fb7e8',
@@ -53,6 +54,7 @@ const LEVELS = {
       { freq: 0.5, a0: 0.05, a1: 0.3 },
     ],
     rocks: { first: 220, gapMin: 350, gapMax: 520, lenMin: 18, lenMax: 32, scale: 0.8 },
+    pits: { kind: 'bog', first: 60, gapMin: 80, gapMax: 160, lenMin: 12, lenMax: 26, depth: 0.75, depthMax: 1.35, resist: 0.7 },
     trees: { density: 0.65, kinds: ['birch', 'pine', 'dead'], snow: false },
     colors: {
       skyTop: '#8fa7b3',
@@ -82,6 +84,7 @@ const LEVELS = {
       { freq: 0.16, a0: 0.2, a1: 0.9 },
     ],
     rocks: null,
+    pits: { kind: 'sand', first: 180, gapMin: 200, gapMax: 340, lenMin: 10, lenMax: 18, depth: 0.55, depthMax: 1.05, resist: 0.55 },
     trees: { density: 0.18, kinds: ['pine'], snow: false },
     colors: {
       skyTop: '#7fb6dc',
@@ -112,6 +115,7 @@ const LEVELS = {
       { freq: 0.35, a0: 0.1, a1: 0.45 },
     ],
     rocks: { first: 90, gapMin: 120, gapMax: 230, lenMin: 26, lenMax: 60, scale: 1.2 },
+    pits: { kind: 'snow', first: 260, gapMin: 220, gapMax: 380, lenMin: 10, lenMax: 20, depth: 0.65, depthMax: 1.15, resist: 0.6 },
     trees: { density: 0.22, kinds: ['spruce'], snow: true },
     colors: {
       skyTop: '#9cc3e0',
@@ -140,6 +144,15 @@ const TREE_CELL = 9;
 const ROCK_FRICTION = 1.6; // kumi kalliota vasten pitää hyvin
 const STAGE_LEN = 400; // vaiheen pituus (m)
 const ROCK_MAX_D = 1.3; // kivikoiden vaikeus kasvaa vielä tämän verran
+const PIT_FRICTION = 0.85;
+
+// Upottavat kuopat: mutalammikko, suosilmäke, upottava hiekka, syvä hanki.
+const PIT_LOOK = {
+  mud: { name: 'Mutakuoppa', fill: '#4a3520', deep: '#2f2214', top: '#7a5c38', shine: 'rgba(255,240,210,0.25)', splash: '#5a4028', surface: 'mud' },
+  bog: { name: 'Suosilmäke', fill: '#3d3a22', deep: '#25241a', top: '#6b7444', shine: 'rgba(200,230,210,0.3)', splash: '#4a4528', surface: 'mud' },
+  sand: { name: 'Upottava hiekka', fill: '#c9a466', deep: '#a8844c', top: '#e8cc92', shine: 'rgba(255,250,230,0.3)', splash: '#d8b878', surface: 'sand' },
+  snow: { name: 'Syvä hanki', fill: '#e8eef4', deep: '#c5d2de', top: '#ffffff', shine: 'rgba(255,255,255,0.6)', splash: '#ffffff', surface: 'snow' },
+};
 
 function mulberry32(seed) {
   return function () {
@@ -182,6 +195,9 @@ class Terrain {
     this.zones = [];
     this.nextZoneX = this.level.rocks ? this.level.rocks.first : Infinity;
     this.chunks = new Map(); // indeksi -> body
+    this.pitRng = mulberry32(seed ^ 0x1b873593);
+    this.pits = [];
+    this.nextPitX = this.level.pits ? this.level.pits.first * (0.8 + this.pitRng() * 0.4) : Infinity;
 
     // Näkymätön seinä lähdön takana, ettei autolla voi peruuttaa reunan yli.
     const wall = world.createBody();
@@ -200,6 +216,14 @@ class Terrain {
     return Math.min(cap, 0.06 + (ramp * STAGE_LEN) / this.level.hardAt);
   }
 
+  // Lisävaikeus vaiheesta 4 alkaen: 0 -> 1 vaiheeseen 8 mennessä.
+  extraHard(x) {
+    const s = Math.max(0, x) / STAGE_LEN;
+    const stage = Math.floor(s);
+    const ramp = stage + smoothstep(0.82, 1, s - stage);
+    return Math.min(1, Math.max(0, (ramp - 2) * 0.2));
+  }
+
   stageAt(x) {
     return Math.floor(Math.max(0, x) / STAGE_LEN);
   }
@@ -209,9 +233,11 @@ class Terrain {
     if (x <= FLAT_START) return 0;
     const t = x - FLAT_START;
     const d = this.difficulty(x);
+    const e = this.extraHard(x);
     let h = 0;
     for (const w of this.waves) {
-      const amp = w.a0 + (w.a1 - w.a0) * d;
+      // Vaiheesta 4 alkaen jyrkemmät mäet ja isommat kumpareet
+      const amp = (w.a0 + (w.a1 - w.a0) * d) * (1 + e * (w.freq > 0.08 ? 0.55 : 0.3));
       h += amp * (Math.sin(t * w.freq + w.phase) - Math.sin(w.phase));
     }
     return h * smoothstep(0, 60, t);
@@ -224,7 +250,7 @@ class Terrain {
       const z = this.makeZone(this.nextZoneX);
       this.zones.push(z);
       const R = this.level.rocks;
-      const d = this.difficulty(z.end, ROCK_MAX_D);
+      const d = this.difficulty(z.end, ROCK_MAX_D + 0.8 * this.extraHard(z.end));
       const gap = R.gapMin + (R.gapMax - R.gapMin) * this.zoneRng();
       this.nextZoneX = z.end + gap * (1 - 0.3 * d);
     }
@@ -233,7 +259,7 @@ class Terrain {
   makeZone(start) {
     const r = this.zoneRng;
     const R = this.level.rocks;
-    const d = this.difficulty(start, ROCK_MAX_D);
+    const d = this.difficulty(start, ROCK_MAX_D + 0.8 * this.extraHard(start));
     const len = R.lenMin + (R.lenMax - R.lenMin) * (0.45 * d + 0.55 * r());
     const end = start + len;
     const baseStart = this.baseHeight(start);
@@ -251,7 +277,7 @@ class Terrain {
       x += face;
       h = Math.max(0, h + dh);
       profile.push([x, h]);
-      x += 1.4 - 0.6 * d + r() * 2.0;
+      x += Math.max(0.5, 1.4 - 0.6 * d) + r() * 2.0;
       h = Math.max(0, h + (r() - 0.5) * 0.12);
       profile.push([x, h]);
     }
@@ -259,10 +285,10 @@ class Terrain {
 
     // Lohkareet: ellipsin pisteitä (aina kupera), osittain maan sisässä.
     const boulders = [];
-    const count = Math.floor(len / (5.5 - 2.5 * d));
+    const count = Math.floor(len / Math.max(2.2, 5.5 - 2.5 * d));
     for (let i = 0; i < count; i++) {
       const bx = start + 5 + r() * (len - 10);
-      const w = (0.65 + r() * (0.55 + 0.6 * d)) * R.scale;
+      const w = (0.65 + r() * (0.55 + 0.6 * Math.min(d, 1.6))) * R.scale;
       const bh = w * (0.55 + 0.35 * r());
       const rot = (r() - 0.5) * 0.5;
       const n = 7;
@@ -321,6 +347,71 @@ class Terrain {
     return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
   }
 
+  // ---------- Upottavat kuopat ----------
+
+  ensurePits(x) {
+    const P = this.level.pits;
+    while (this.nextPitX < x + 60) {
+      const r = this.pitRng;
+      let start = this.nextPitX;
+      const d = this.difficulty(start, 1.3) + this.extraHard(start);
+      const len = P.lenMin + (P.lenMax - P.lenMin) * (0.4 * Math.min(1, d) + 0.6 * r());
+      // Ei kivikon päälle eikä jyrkkään rinteeseen (sieltä ei pääsisi ylös).
+      for (let guard = 0; guard < 14; guard++) {
+        this.ensureZones(start + len + 20);
+        const hit = this.zones.find((z) => z.end > start - 10 && z.start < start + len + 10);
+        if (hit) start = hit.end + 14;
+        else if (Math.abs(this.baseHeight(start + len) - this.baseHeight(start)) / len > 0.12) start += 9;
+        else break;
+      }
+      const end = start + len;
+      const depth = Math.min(P.depthMax * 1.15, P.depth + (P.depthMax - P.depth) * Math.min(1, d * 0.8) + 0.2 * this.extraHard(start));
+      const pit = {
+        start,
+        end,
+        depth,
+        kind: P.kind,
+        resist: P.resist,
+        baseStart: this.baseHeight(start),
+        baseEnd: this.baseHeight(end),
+        // Vinssipuu kuopan jälkeen (ja pitkässä kuopassa kelo keskellä)
+        anchors: len > 17 ? [start + len * 0.5, end + 4 + r() * 3] : [end + 4 + r() * 3],
+      };
+      this.pits.push(pit);
+      const gap = P.gapMin + (P.gapMax - P.gapMin) * r();
+      this.nextPitX = end + gap * (1 - 0.35 * Math.min(1, d)) * (1 - 0.25 * this.extraHard(end));
+    }
+  }
+
+  pitAt(x) {
+    if (!this.level.pits) return null;
+    this.ensurePits(x);
+    for (let i = this.pits.length - 1; i >= 0; i--) {
+      const p = this.pits[i];
+      if (x >= p.end) return null;
+      if (x >= p.start) return p;
+    }
+    return null;
+  }
+
+  pitsInRange(x0, x1) {
+    if (!this.level.pits) return [];
+    this.ensurePits(x1);
+    return this.pits.filter((p) => p.end > x0 && p.start < x1);
+  }
+
+  // Kuopan pinnan (mudan/lumen) korkeus.
+  pitSurface(p, x) {
+    return p.baseStart + ((p.baseEnd - p.baseStart) * (x - p.start)) / (p.end - p.start) - 0.1;
+  }
+
+  // Ylin kiinteä tai upottava pinta (kolikot, laatikot ym.)
+  surfaceAt(x) {
+    const p = this.pitAt(x);
+    const h = this.heightAt(x);
+    return p ? Math.max(h, this.pitSurface(p, x)) : h;
+  }
+
   heightAt(x) {
     let h = this.baseHeight(x);
     const z = this.zoneAt(x);
@@ -329,11 +420,24 @@ class Terrain {
       const flat = z.baseStart + ((z.baseEnd - z.baseStart) * (x - z.start)) / (z.end - z.start);
       h += (flat - h) * w + this.profileAt(z, x);
     }
+    const p = this.pitAt(x);
+    if (p) {
+      // Kuoppa: tasoitetaan ja kaivetaan malja, jonka reunat nousevat jyrkästi.
+      const u = (x - p.start) / (p.end - p.start);
+      const flat = p.baseStart + (p.baseEnd - p.baseStart) * u;
+      const w = smoothstep(0, 0.12, u) * (1 - smoothstep(0.88, 1, u));
+      const bowl = smoothstep(0.02, 0.3, u) * (1 - smoothstep(0.7, 0.98, u));
+      h += (flat - h) * w - p.depth * bowl;
+    }
     return h;
   }
 
   isRocky(x) {
     return this.zoneAt(x) !== null;
+  }
+
+  isPit(x) {
+    return this.pitAt(x) !== null;
   }
 
   // Maaston pisteet välillä [x0, x1]: tasavälinen ruudukko + kallioportaiden kulmat.
@@ -379,7 +483,7 @@ class Terrain {
     const zones = this.zonesInRange(x0, x1);
     // Pala jaetaan osiin kivikoiden rajoilla, jotta kalliolle saadaan oma (suurempi) kitka.
     const cuts = [x0];
-    for (const z of zones) {
+    for (const z of [...zones, ...this.pitsInRange(x0, x1)]) {
       if (z.start > x0 && z.start < x1) cuts.push(z.start);
       if (z.end > x0 && z.end < x1) cuts.push(z.end);
     }
@@ -399,8 +503,9 @@ class Terrain {
       chain.setPrevVertex(planck.Vec2(px, this.heightAt(px)));
       chain.setNextVertex(planck.Vec2(nx, this.heightAt(nx)));
       const rocky = this.isRocky((a + b) / 2);
+      const pit = this.isPit((a + b) / 2);
       body.createFixture(chain, {
-        friction: rocky ? ROCK_FRICTION : this.level.friction,
+        friction: rocky ? ROCK_FRICTION : pit ? PIT_FRICTION : this.level.friction,
         userData: 'ground',
       });
     }
@@ -427,12 +532,18 @@ class Terrain {
     for (let i = Math.floor(x0 / TREE_CELL) - 1; i <= Math.floor(x1 / TREE_CELL) + 1; i++) {
       if (hash01(i, this.seed) > T.density) continue;
       const x = i * TREE_CELL + hash01(i, this.seed + 1) * (TREE_CELL - 2);
-      if (x < 10 || x < x0 - 4 || x > x1 + 4 || this.isRocky(x)) continue;
+      if (x < 10 || x < x0 - 4 || x > x1 + 4 || this.isRocky(x) || this.isPit(x)) continue;
       const kind = T.kinds[Math.floor(hash01(i, this.seed + 2) * T.kinds.length)];
       out.push({ x, kind, h: 4 + hash01(i, this.seed + 3) * 3 });
     }
     for (const z of this.zonesInRange(x0 - 10, x1 + 10)) {
       for (const ax of z.anchors) out.push({ x: ax, kind: 'pine', h: 5.5, anchor: true });
+    }
+    for (const p of this.pitsInRange(x0 - 10, x1 + 10)) {
+      for (const ax of p.anchors) {
+        const inPit = ax < p.end;
+        out.push({ x: ax, kind: inPit ? 'dead' : 'pine', h: inPit ? 4.5 : 5.5, anchor: true });
+      }
     }
     return out;
   }
@@ -513,7 +624,9 @@ class Terrain {
     ctx.fill();
 
     const zones = this.zonesInRange(xMin - 1, xMax + 1);
-    const inZone = (x) => zones.some((z) => x >= z.start + 1.5 && x <= z.end - 1.5);
+    const pitsHere = this.pitsInRange(xMin - 1, xMax + 1);
+    const inZone = (x) =>
+      zones.some((z) => x >= z.start + 1.5 && x <= z.end - 1.5) || pitsHere.some((p) => x > p.start + 0.6 && x < p.end - 0.6);
 
     // Kivikoiden kalliopinta: harmaa vyöhyke pinnan alla.
     for (const z of zones) {
@@ -592,6 +705,72 @@ class Terrain {
         ctx.strokeStyle = 'rgba(0,0,0,0.35)';
         ctx.lineWidth = 0.03;
         ctx.stroke();
+      }
+    }
+  }
+
+  // Kuopan täyte (muta/hiekka/lumi) piirretään auton PÄÄLLE, jotta auto näyttää uppoavan.
+  drawPits(ctx, xMin, xMax, time) {
+    for (const p of this.pitsInRange(xMin - 1, xMax + 1)) {
+      const L = PIT_LOOK[p.kind];
+      const x0 = Math.max(p.start, xMin - 1);
+      const x1 = Math.min(p.end, xMax + 1);
+      const top = [];
+      const bot = [];
+      for (let x = x0; x <= x1 + 1e-6; x += 0.2) {
+        const g = this.heightAt(x);
+        const s = this.pitSurface(p, x);
+        // Pieni aaltoilu pinnassa (paitsi lumessa)
+        const wave = p.kind === 'snow' || p.kind === 'sand' ? 0 : Math.sin(x * 2.1 + time * 1.6) * 0.015;
+        top.push([x, Math.max(g, s + wave)]);
+        bot.push([x, g - 0.05]);
+      }
+      if (top.length < 2) continue;
+      const ys = top.map((q) => q[1]);
+      const yTop = Math.max(...ys);
+      const g = ctx.createLinearGradient(0, yTop, 0, yTop - p.depth - 0.3);
+      g.addColorStop(0, L.fill);
+      g.addColorStop(1, L.deep);
+      ctx.globalAlpha = p.kind === 'snow' ? 0.96 : 0.93;
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      for (let i = bot.length - 1; i >= 0; i--) ctx.lineTo(bot[i][0], bot[i][1]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      // Pintakerros ja kiilto
+      ctx.strokeStyle = L.top;
+      ctx.lineWidth = 0.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      ctx.strokeStyle = L.shine;
+      ctx.lineWidth = 0.035;
+      ctx.beginPath();
+      for (let x = Math.ceil(x0 / 1.7) * 1.7; x < x1 - 0.6; x += 1.7) {
+        const k = Math.round(x / 1.7);
+        const xx = x + hash01(k, this.seed + 11) * 0.8;
+        const s = this.pitSurface(p, xx);
+        if (s < this.heightAt(xx) + 0.05) continue;
+        ctx.moveTo(xx, s - 0.06);
+        ctx.lineTo(xx + 0.35 + hash01(k, this.seed + 12) * 0.4, s - 0.06);
+      }
+      ctx.stroke();
+      // Kuplat suossa ja mudassa
+      if (p.kind === 'bog' || p.kind === 'mud') {
+        for (let k = 0; k < 3; k++) {
+          const ph = (time * 0.6 + k * 0.37 + hash01(k, Math.floor(p.start)) * 3) % 1;
+          const bx = p.start + (p.end - p.start) * (0.2 + 0.6 * hash01(k + 5, Math.floor(p.start)));
+          const s = this.pitSurface(p, bx);
+          if (s < this.heightAt(bx) + 0.1) continue;
+          ctx.strokeStyle = `rgba(255,255,255,${0.35 * (1 - ph)})`;
+          ctx.lineWidth = 0.02;
+          ctx.beginPath();
+          ctx.arc(bx, s, 0.04 + ph * 0.1, 0, Math.PI);
+          ctx.stroke();
+        }
       }
     }
   }
