@@ -95,6 +95,9 @@ window.addEventListener('keydown', (e) => {
     case 'KeyT':
       honk();
       break;
+    case 'KeyG':
+      toggleGhost();
+      break;
     case 'KeyH':
     case 'F1':
       showHelp();
@@ -286,6 +289,13 @@ function buildWorld(levelId, fixedSeed) {
   game.mud = 0;
   game.pit = null;
   game.pitWarned = null;
+  game.pitIn = null;
+  game.splats = [];
+  game.runSteps = 0;
+  game.ghostRec = [];
+  game.ghost = null;
+  game.ghostCar = null;
+  game.ghostPassed = false;
   game.floaters = [];
   game.particles = [];
   game.birds = [];
@@ -317,6 +327,7 @@ function startRun(daily) {
     if (save.daily.key !== di.key) save.daily = { key: di.key, best: 0, rewarded: false, runs: 0 };
     buildWorld(di.level, di.seed);
   } else buildWorld(save.level);
+  loadGhost();
   game.state = 'playing';
   game.sputtered = false;
   sound.start();
@@ -348,6 +359,7 @@ function runSnapshot() {
     rocks: game.run.rocks,
     pits: game.run.pits,
     crates: game.run.crates || 0,
+    beatGhost: !!game.run.beatGhost,
   };
 }
 
@@ -436,6 +448,8 @@ function commitRun() {
       game.newRecord = true;
     }
   }
+  if (game.newRecord) saveGhost();
+  for (const a of checkAchievements(save, runSnapshot())) unlockAchievement(a);
   const cs = (save.carStats[save.car] = save.carStats[save.car] || { best: 0, km: 0, runs: 0 });
   cs.best = Math.max(cs.best, game.distance);
   cs.km += game.distance / 1000;
@@ -627,12 +641,14 @@ const HELP_ROWS = [
   ['M / 🔊', 'Äänet päälle/pois (myös yläkulman napista)'],
   ['R', 'Uusi yritys (tauolla tai ajon jälkeen)'],
   ['T / 📯', 'Äänitorvi – jokaisella autolla oma'],
+  ['G', 'Haamuauto (oma ennätysajo) näkyviin/piiloon'],
 ];
 const HELP_TIPS = [
   'Kerää polttoainekanistereita, muuten matka loppuu.',
   'Kivikossa: alavaihde, tasainen kaasu, ja peruuta jos jumitut.',
   'Muta, suo, upottava hiekka ja hanki: 4H-vaihteella renkaat kaivautuvat – kytke 4L tai vedä vinssillä.',
   'Pitkä ilmalento ja voltit antavat bonuskolikoita.',
+  'Haamuauto ajaa ennätysajosi uudelleen – ohita se!',
   'Maasto vaikeutuu 400 m välein (vaihe). Jokaisesta vaiheesta saa bonuksen.',
   'Osta tallista isommat renkaat (35"), korotussarja ja vinssi kivikoita varten.',
 ];
@@ -714,6 +730,13 @@ function step() {
 
   if (playing) {
     game.distance = Math.max(game.distance, Math.floor(x - SPAWN_X));
+    recordGhost();
+    if (game.ghost && !game.ghostPassed && game.distance > game.ghost.d) {
+      game.ghostPassed = true;
+      game.run.beatGhost = true;
+      showToast('Ohitit haamusi – uusi ennätys!', 2.5);
+      sound.stage();
+    }
 
     // Vaiheet: maasto vaikeutuu portaittain, jokaisesta portista bonus.
     const st = Math.floor(game.distance / STAGE_LEN);
@@ -758,6 +781,7 @@ function step() {
     if (game.missionT <= 0) {
       game.missionT = 0.5;
       game.run.rocks = terrain.zones.filter((z) => z.end < x).length;
+      for (const a of checkAchievements(save, runSnapshot())) unlockAchievement(a);
       for (const m of checkMissions(save, runSnapshot())) {
         game.runCoins += m.reward;
         showToast(`Tehtävä suoritettu: +${m.reward}`, 3);
@@ -770,6 +794,8 @@ function step() {
     let burn = 0.35;
     if (inp.gas && !noFuel) burn += game.low ? 1.3 : 1.9;
     if (car.winchTarget) burn += 1.0;
+    // Mudassa moottori rasittuu: 4H:lla sutiminen polttaa eniten
+    if (inp.gas && game.mud > 0) burn += game.mud * (game.low ? 0.8 : 1.8);
     game.fuel = Math.max(0, game.fuel - (burn * DT) / cfg.fuelCapacity);
     if (game.fuel < 0.2 && !game.lowFuelWarned) {
       game.lowFuelWarned = true;
@@ -855,6 +881,24 @@ function step() {
         }
       }
       game.run.pits = terrain.pits.filter((p) => p.end < x && p.start > SPAWN_X).length;
+      // Kuopasta selviämisen bonus (syvemmästä enemmän)
+      if (game.pit && game.mud > 0.15) game.pitIn = game.pit;
+      if (game.pitIn && x > game.pitIn.end + 0.5) {
+        const pq = game.pitIn;
+        game.pitIn = null;
+        const bonus = Math.round(15 + pq.depth * 30);
+        game.runCoins += bonus;
+        const txt = { mud: 'MUDASTA YLÖS', bog: 'SUOSTA SELVITTY', sand: 'HIEKASTA IRTI', snow: 'HANGEN LÄPI' }[pq.kind] || 'SELVITTY';
+        game.floaters.push({ x, y: car.position.y + 2, text: `${txt} +${bonus}`, t: 0, color: '#c8f08a' });
+        sound.coin(25);
+      }
+      // Roiskeet ruudulle, kun renkaat sutivat kuopassa
+      if (game.pit && game.mud > 0.2) {
+        const spin = Math.abs(-car.wheels[0].getAngularVelocity() * cfg.wheelRadius);
+        const rate = Math.min(6, spin / 3) * game.mud * DT;
+        if (Math.random() < rate && game.splats.length < 18) addSplat(game.pit.kind);
+      }
+
     }
 
     // Vinkki ennen ensimmäistä kivikkoa
@@ -1152,6 +1196,7 @@ function render() {
   drawBirds(xMin, xMax);
   drawCrates(xMin, xMax);
   drawParticles();
+  drawGhost();
   car.draw(ctx, game.alpha);
   terrain.drawPits(ctx, xMin, xMax, game.time);
   ctx.restore();
@@ -1161,6 +1206,7 @@ function render() {
 
   drawFloaters();
   ctx.restore();
+  drawSplats();
   if (game.state !== 'menu') drawHud();
 }
 
@@ -1689,6 +1735,162 @@ function drawBirds(xMin, xMax) {
     }
     ctx.restore();
   }
+}
+
+// ---------- Saavutukset ----------
+function unlockAchievement(a) {
+  game.runCoins += ACHIEVEMENT_REWARD;
+  showToast(`${a.icon} Saavutus: ${a.name}! +${ACHIEVEMENT_REWARD}`, 3.5);
+  const p = game.car.position;
+  game.floaters.push({ x: p.x, y: p.y + 3.4, text: `${a.icon} ${a.name.toUpperCase()}`, t: 0, color: '#ffe27a' });
+  sound.stage();
+  writeSave(save);
+}
+
+// ---------- Haamuauto: oman ennätysajon toisinto ----------
+const GHOST_EVERY = 6; // askelta näytteiden välillä (0,1 s)
+
+function ghostKey() {
+  return 'maastoajo.ghost.' + (game.daily ? 'daily.' + save.daily.key : game.levelId);
+}
+
+function loadGhost() {
+  game.ghost = null;
+  game.ghostCar = null;
+  if (save.ghostOn === false) return;
+  try {
+    const g = JSON.parse(localStorage.getItem(ghostKey()) || 'null');
+    if (!g || !Array.isArray(g.p) || g.p.length < 14) return;
+    const model = CAR_MODELS[g.car] ? g.car : 'bj40';
+    const cfg = buildVehicleConfig(save.upgrades, g.color || save.color, model);
+    // Oma piirto-olio erillisessä maailmassa: ei törmää mihinkään.
+    game.ghostCar = new Vehicle(new planck.World({ gravity: planck.Vec2(0, 0) }), 0, 0, cfg, LEVELS[game.levelId]);
+    game.ghost = g;
+  } catch (e) {
+    game.ghost = null;
+  }
+}
+
+function recordGhost() {
+  if (game.runSteps++ % GHOST_EVERY) return;
+  if (game.ghostRec.length > 7 * 6000) return;
+  const c = game.car;
+  const p = c.chassis.getPosition();
+  const w0 = c.wheels[0].getPosition();
+  const w1 = c.wheels[1].getPosition();
+  const r = (v) => Math.round(v * 100) / 100;
+  game.ghostRec.push(r(p.x), r(p.y), Math.round(c.chassis.getAngle() * 1000) / 1000, r(w0.x), r(w0.y), r(w1.x), r(w1.y));
+}
+
+function saveGhost() {
+  if (game.ghostRec.length < 7 * 20) return;
+  try {
+    if (game.daily) {
+      // Vain tämän päivän haamu säilytetään
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('maastoajo.ghost.daily.')) localStorage.removeItem(k);
+      }
+    }
+    localStorage.setItem(ghostKey(), JSON.stringify({ car: save.car, color: save.color, d: game.distance, p: game.ghostRec }));
+  } catch (e) {
+    /* tila täynnä: haamu jää tallentamatta */
+  }
+}
+
+function toggleGhost() {
+  save.ghostOn = save.ghostOn === false;
+  writeSave(save);
+  if (save.ghostOn && game.state === 'playing') loadGhost();
+  if (!save.ghostOn) game.ghost = null;
+  showToast(save.ghostOn ? 'Haamuauto näkyvissä' : 'Haamuauto piilotettu', 1.4);
+}
+
+function drawGhost() {
+  const g = game.ghost;
+  const gc = game.ghostCar;
+  if (!g || !gc || game.state === 'menu') return;
+  const n = g.p.length / 7;
+  const f = Math.min(n - 1, (game.runSteps - 1 + game.alpha) / GHOST_EVERY);
+  const i = Math.max(0, Math.min(n - 2, Math.floor(f)));
+  const u = Math.max(0, Math.min(1, f - i));
+  const P = g.p;
+  const L = (k) => P[i * 7 + k] + (P[(i + 1) * 7 + k] - P[i * 7 + k]) * u;
+  const c = { x: L(0), y: L(1), a: L(2) };
+  // Ei piirretä, jos haamu on kaukana näkymän ulkopuolella
+  if (Math.abs(c.x - game.camX) > 40) return;
+  const done = f >= n - 1;
+  ctx.save();
+  ctx.globalAlpha = done ? 0.18 : 0.34;
+  gc.dirt = 0;
+  gc.lightsOn = game.car.lightsOn;
+  gc.drawAt(ctx, c, [{ x: L(3), y: L(4) }, { x: L(5), y: L(6) }]);
+  ctx.restore();
+  // Nimilappu
+  ctx.save();
+  ctx.translate(c.x, c.y + 1.9);
+  ctx.scale(1 / ppm, -1 / ppm);
+  ctx.globalAlpha = 0.75;
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(`👻 ${g.d} m`, 0, 0);
+  ctx.restore();
+}
+
+// ---------- Mutaroiskeet ruudulla ----------
+function addSplat(kind) {
+  const look = PIT_LOOK[kind] || PIT_LOOK.mud;
+  const r = (12 + Math.random() * 30) * Math.max(0.7, W / 1100);
+  const drops = [];
+  for (let k = 0; k < 5; k++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = r * (0.9 + Math.random() * 0.9);
+    drops.push([Math.cos(a) * d, Math.sin(a) * d, r * (0.12 + Math.random() * 0.2)]);
+  }
+  game.splats.push({
+    x: W * (0.05 + Math.random() * 0.9),
+    y: H * (0.2 + Math.random() * 0.75),
+    r,
+    drops,
+    color: look.splash,
+    rim: look.top,
+    t: 0,
+    life: 2.5 + Math.random() * 2,
+    drip: 0,
+  });
+}
+
+function drawSplats() {
+  if (!game.splats || !game.splats.length || game.state === 'menu') return;
+  ctx.save();
+  for (const s of game.splats) {
+    s.t += 1 / 60;
+    s.drip = Math.min(s.r * 1.6, s.drip + (s.r / 40) * (game.state === 'playing' ? 1 : 0));
+    const a = Math.max(0, 1 - Math.max(0, s.t - s.life * 0.6) / (s.life * 0.4));
+    ctx.globalAlpha = 0.7 * a;
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    for (const [dx, dy, rr] of s.drops) {
+      ctx.moveTo(s.x + dx + rr, s.y + dy);
+      ctx.arc(s.x + dx, s.y + dy, rr, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    // Valuma alaspäin
+    ctx.fillRect(s.x - s.r * 0.18, s.y, s.r * 0.36, s.drip);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y + s.drip, s.r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    // Märkä kiilto
+    ctx.globalAlpha = 0.45 * a;
+    ctx.fillStyle = s.rim;
+    ctx.beginPath();
+    ctx.ellipse(s.x - s.r * 0.35, s.y - s.r * 0.35, s.r * 0.3, s.r * 0.15, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  game.splats = game.splats.filter((s) => s.t < s.life);
 }
 
 function drawHud() {

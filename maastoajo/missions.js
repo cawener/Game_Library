@@ -101,3 +101,46 @@ function renderMissions(save, run) {
   }
   return box;
 }
+
+// ---------- Saavutukset ----------
+// Pysyvät merkit; jokaisesta kerran palkinto. r = ajon tilanne, s = tallennus.
+const ACHIEVEMENT_REWARD = 200;
+const ACHIEVEMENTS = [
+  { id: 'km1', icon: '🛣️', name: 'Ensimmäinen kilometri', desc: 'Aja 1000 m yhdellä ajolla', test: (r) => r.distance >= 1000 },
+  { id: 'km2', icon: '🏔️', name: 'Pitkä matka', desc: 'Aja 2000 m yhdellä ajolla', test: (r) => r.distance >= 2000 },
+  { id: 'stage6', icon: '🌙', name: 'Yöajaja', desc: 'Pääse vaiheeseen 6', test: (r) => r.stage >= 5 },
+  { id: 'flips3', icon: '🤸', name: 'Akrobaatti', desc: '3 volttia yhdellä ajolla', test: (r) => r.flips >= 3 },
+  { id: 'air25', icon: '🦅', name: 'Lentäjä', desc: 'Ilmalento 25 m', test: (r) => r.maxAir >= 25 },
+  { id: 'wheelie20', icon: '🐎', name: 'Keulija', desc: 'Keulinta 30 m', test: (r) => r.maxWheelie >= 30 },
+  { id: 'pits8', icon: '🐸', name: 'Suokuningas', desc: 'Ylitä 8 kuoppaa yhdellä ajolla', test: (r) => r.pits >= 8 },
+  { id: 'crates15', icon: '📦', name: 'Rytisijä', desc: 'Riko 15 laatikkoa yhdellä ajolla', test: (r) => r.crates >= 15 },
+  { id: 'rich', icon: '💰', name: 'Kultakaivos', desc: 'Poimi 1000 kolikon arvosta yhdellä ajolla', test: (r) => r.coins >= 1000 },
+  { id: 'ghost', icon: '👻', name: 'Haamun voittaja', desc: 'Ohita oma haamuautosi ja tee ennätys', test: (r) => r.beatGhost },
+  {
+    id: 'world', icon: '🗺️', name: 'Maailmanmatkaaja', desc: 'Aja 500 m jokaisessa kentässä',
+    test: (r, s) => LEVEL_ORDER.every((id) => (s.best[id] || 0) >= 500),
+  },
+  { id: 'cars4', icon: '🚙', name: 'Autonkeräilijä', desc: 'Omista 4 autoa', test: (r, s) => Object.keys(s.cars).length >= 4 },
+  { id: 'daily', icon: '📅', name: 'Päivän sankari', desc: 'Suorita päivän haaste', test: (r, s) => !!s.daily.rewarded },
+  { id: 'total50', icon: '🏁', name: 'Maantiekiitäjä', desc: 'Aja yhteensä 50 km', test: (r, s) => s.stats.distance >= 50000 },
+];
+
+// Palauttaa juuri avautuneet saavutukset ja merkitsee ne tallennukseen.
+function checkAchievements(save, run) {
+  save.achievements = save.achievements || {};
+  const out = [];
+  for (const a of ACHIEVEMENTS) {
+    if (save.achievements[a.id]) continue;
+    let ok = false;
+    try {
+      ok = a.test(run || {}, save);
+    } catch (e) {
+      ok = false;
+    }
+    if (ok) {
+      save.achievements[a.id] = Date.now();
+      out.push(a);
+    }
+  }
+  return out;
+}

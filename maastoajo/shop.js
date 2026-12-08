@@ -93,6 +93,8 @@ function defaultSave() {
     missionsDone: [],
     daily: { key: '', best: 0, rewarded: false, runs: 0 },
     tips: {},
+    achievements: {},
+    ghostOn: true,
   };
 }
 
@@ -113,6 +115,7 @@ function loadSave() {
       s.daily = { ...defaultSave().daily, ...raw.daily };
       s.cars = { ...raw.cars, bj40: true };
       s.carStats = { ...raw.carStats };
+      s.achievements = { ...raw.achievements };
       // Poistettu malli: hinta palautetaan
       if (s.cars.monkija) {
         delete s.cars.monkija;
@@ -251,6 +254,23 @@ function renderGarage(root, save, handlers) {
           ` · Pisin ilmalento ${(rec.air || 0).toFixed(1)} m · Pisin keulinta ${(rec.wheelie || 0).toFixed(1)} m`
       )
     );
+  }
+
+  // Saavutukset
+  {
+    const got = ACHIEVEMENTS.filter((a) => save.achievements[a.id]).length;
+    const det = el('details', 'ach-box');
+    det.append(el('summary', null, `🏆 Saavutukset ${got}/${ACHIEVEMENTS.length} – avaa lista`));
+    const grid = el('div', 'achievements');
+    for (const a of ACHIEVEMENTS) {
+      const on = !!save.achievements[a.id];
+      const b = el('div', 'ach' + (on ? ' on' : ''));
+      b.title = `${a.name}: ${a.desc}` + (on ? ' ✓' : ` (+${ACHIEVEMENT_REWARD})`);
+      b.append(el('span', 'ach-icon', on ? a.icon : '🔒'), el('b', null, a.name), el('small', null, a.desc));
+      grid.append(b);
+    }
+    det.append(grid);
+    wrap.append(det);
   }
 
   // Päivän haaste
