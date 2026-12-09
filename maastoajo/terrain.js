@@ -23,7 +23,7 @@ const LEVELS = {
       { freq: 0.35, a0: 0.05, a1: 0.4 },
     ],
     rocks: { first: 130, gapMin: 200, gapMax: 340, lenMin: 22, lenMax: 48, scale: 1 },
-    pits: { kind: 'mud', first: 420, gapMin: 240, gapMax: 400, lenMin: 9, lenMax: 16, depth: 0.5, depthMax: 1.0, resist: 0.55 },
+    pits: { kind: 'mud', first: 420, gapMin: 240, gapMax: 400, lenMin: 9, lenMax: 16, depth: 0.5, depthMax: 1.0, resist: 0.55, water: 0.45 },
     trees: { density: 0.45, kinds: ['pine', 'birch', 'spruce'], snow: false },
     colors: {
       skyTop: '#6fb7e8',
@@ -54,7 +54,7 @@ const LEVELS = {
       { freq: 0.5, a0: 0.05, a1: 0.3 },
     ],
     rocks: { first: 220, gapMin: 350, gapMax: 520, lenMin: 18, lenMax: 32, scale: 0.8 },
-    pits: { kind: 'bog', first: 60, gapMin: 80, gapMax: 160, lenMin: 12, lenMax: 26, depth: 0.75, depthMax: 1.35, resist: 0.7 },
+    pits: { kind: 'bog', first: 60, gapMin: 80, gapMax: 160, lenMin: 12, lenMax: 26, depth: 0.75, depthMax: 1.35, resist: 0.7, water: 0.2 },
     trees: { density: 0.65, kinds: ['birch', 'pine', 'dead'], snow: false },
     colors: {
       skyTop: '#8fa7b3',
@@ -115,7 +115,7 @@ const LEVELS = {
       { freq: 0.35, a0: 0.1, a1: 0.45 },
     ],
     rocks: { first: 90, gapMin: 120, gapMax: 230, lenMin: 26, lenMax: 60, scale: 1.2 },
-    pits: { kind: 'snow', first: 260, gapMin: 220, gapMax: 380, lenMin: 10, lenMax: 20, depth: 0.65, depthMax: 1.15, resist: 0.6 },
+    pits: { kind: 'snow', first: 260, gapMin: 220, gapMax: 380, lenMin: 10, lenMax: 20, depth: 0.65, depthMax: 1.15, resist: 0.6, water: 0.35 },
     trees: { density: 0.22, kinds: ['spruce'], snow: true },
     colors: {
       skyTop: '#9cc3e0',
@@ -151,6 +151,7 @@ const PIT_LOOK = {
   mud: { name: 'Mutakuoppa', fill: '#4a3520', deep: '#2f2214', top: '#7a5c38', shine: 'rgba(255,240,210,0.25)', splash: '#5a4028', surface: 'mud' },
   bog: { name: 'Suosilmäke', fill: '#3d3a22', deep: '#25241a', top: '#6b7444', shine: 'rgba(200,230,210,0.3)', splash: '#4a4528', surface: 'mud' },
   sand: { name: 'Upottava hiekka', fill: '#c9a466', deep: '#a8844c', top: '#e8cc92', shine: 'rgba(255,250,230,0.3)', splash: '#d8b878', surface: 'sand' },
+  water: { name: 'Kahlaamo', fill: 'rgba(70,130,175,0.62)', deep: 'rgba(30,70,110,0.85)', top: '#cfe8f7', shine: 'rgba(255,255,255,0.55)', splash: '#a9d3ee', surface: 'mud' },
   snow: { name: 'Syvä hanki', fill: '#e8eef4', deep: '#c5d2de', top: '#ffffff', shine: 'rgba(255,255,255,0.6)', splash: '#ffffff', surface: 'snow' },
 };
 
@@ -365,13 +366,17 @@ class Terrain {
         else break;
       }
       const end = start + len;
-      const depth = Math.min(P.depthMax * 1.15, P.depth + (P.depthMax - P.depth) * Math.min(1, d * 0.8) + 0.2 * this.extraHard(start));
+      // Osa kuopista on vesistöjä: syvempiä, mutta pohja kantaa
+      const water = P.water && r() < P.water;
+      const depthRaw = (water ? 0.9 + 0.35 * this.extraHard(start) : 1) * Math.min(P.depthMax * 1.15, P.depth + (P.depthMax - P.depth) * Math.min(1, d * 0.8) + 0.2 * this.extraHard(start));
+      // Vesistö enintään 1,5 m: snorkkelilla aina läpi
+      const depth = water ? Math.min(1.5, depthRaw) : depthRaw;
       const pit = {
         start,
         end,
         depth,
-        kind: P.kind,
-        resist: P.resist,
+        kind: water ? 'water' : P.kind,
+        resist: water ? 0.45 : P.resist,
         baseStart: this.baseHeight(start),
         baseEnd: this.baseHeight(end),
         // Vinssipuu kuopan jälkeen (ja pitkässä kuopassa kelo keskellä)
@@ -721,7 +726,7 @@ class Terrain {
         const g = this.heightAt(x);
         const s = this.pitSurface(p, x);
         // Pieni aaltoilu pinnassa (paitsi lumessa)
-        const wave = p.kind === 'snow' || p.kind === 'sand' ? 0 : Math.sin(x * 2.1 + time * 1.6) * 0.015;
+        const wave = p.kind === 'snow' || p.kind === 'sand' ? 0 : Math.sin(x * 2.1 + time * 1.6) * (p.kind === 'water' ? 0.04 : 0.015);
         top.push([x, Math.max(g, s + wave)]);
         bot.push([x, g - 0.05]);
       }
@@ -731,7 +736,7 @@ class Terrain {
       const g = ctx.createLinearGradient(0, yTop, 0, yTop - p.depth - 0.3);
       g.addColorStop(0, L.fill);
       g.addColorStop(1, L.deep);
-      ctx.globalAlpha = p.kind === 'snow' ? 0.96 : 0.93;
+      ctx.globalAlpha = p.kind === 'snow' ? 0.96 : p.kind === 'water' ? 1 : 0.93;
       ctx.fillStyle = g;
       ctx.beginPath();
       top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));

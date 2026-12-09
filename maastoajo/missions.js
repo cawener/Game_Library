@@ -18,6 +18,8 @@ const MISSION_BASE = [
   { type: 'stage', v: 5, reward: 500 },
   { type: 'pits', v: 2, reward: 300 },
   { type: 'crates', v: 6, reward: 250 },
+  { type: 'fords', v: 2, reward: 250 },
+  { type: 'animals', v: 2, reward: 250 },
 ];
 
 const MISSION_TEXT = {
@@ -30,6 +32,8 @@ const MISSION_TEXT = {
   rocks: (v) => `Selviä ${v} kivikon läpi yhdellä ajolla`,
   pits: (v) => `Selviä ${v} mutakuopan tai hangen läpi yhdellä ajolla`,
   crates: (v) => `Riko ${v} puulaatikkoa yhdellä ajolla`,
+  fords: (v) => `Kahlaa ${v} vesistön läpi yhdellä ajolla`,
+  animals: (v) => `Säikäytä torvella ${v} hirveä tai poroa tieltä`,
 };
 
 // i:s tehtävä: peruslista toistuu kasvavin tavoittein.
@@ -38,7 +42,7 @@ function missionAt(i) {
   const m = MISSION_BASE[i % n];
   const round = Math.floor(i / n);
   const mul = 1 + round * 0.6;
-  const v = ['stage', 'flips', 'rocks', 'pits'].includes(m.type) ? m.v + round * 2 : Math.round(m.v * mul);
+  const v = ['stage', 'flips', 'rocks', 'pits', 'fords', 'animals'].includes(m.type) ? m.v + round * 2 : Math.round(m.v * mul);
   return { i, type: m.type, v, reward: Math.round(m.reward * (1 + round * 0.5)), text: MISSION_TEXT[m.type](v) };
 }
 
@@ -73,6 +77,10 @@ function missionValue(type, run) {
       return run.pits || 0;
     case 'crates':
       return run.crates || 0;
+    case 'fords':
+      return run.fords || 0;
+    case 'animals':
+      return run.animals || 0;
     default:
       return 0;
   }
@@ -122,6 +130,8 @@ const ACHIEVEMENTS = [
   },
   { id: 'cars4', icon: '🚙', name: 'Autonkeräilijä', desc: 'Omista 4 autoa', test: (r, s) => Object.keys(s.cars).length >= 4 },
   { id: 'daily', icon: '📅', name: 'Päivän sankari', desc: 'Suorita päivän haaste', test: (r, s) => !!s.daily.rewarded },
+  { id: 'diver', icon: '🤿', name: 'Sukeltaja', desc: 'Kahlaa 5 vesistön läpi yhdellä ajolla', test: (r) => r.fords >= 5 },
+  { id: 'horn', icon: '📯', name: 'Tööttääjä', desc: 'Säikäytä yhteensä 10 hirveä tai poroa', test: (r, s) => (s.stats.animals || 0) >= 10 },
   { id: 'total50', icon: '🏁', name: 'Maantiekiitäjä', desc: 'Aja yhteensä 50 km', test: (r, s) => s.stats.distance >= 50000 },
 ];
 

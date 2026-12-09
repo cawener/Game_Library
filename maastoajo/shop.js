@@ -51,7 +51,7 @@ const UPGRADES = [
 
 // Lisävarusteet: ulkonäkö ja pieniä etuja.
 const ACCESSORIES = [
-  { id: 'snorkel', name: 'Snorkkeli', max: 1, prices: [700], info: () => 'Ilmanotto katon tasalle – klassikkovaruste' },
+  { id: 'snorkel', name: 'Snorkkeli', max: 1, prices: [700], info: () => 'Ilmanotto katon tasalle: syvätkään kahlaamot eivät sammuta moottoria' },
   { id: 'rack', name: 'Kattoteline', max: 1, prices: [1000], info: () => 'Varakanisterit: +15 % polttoainetta' },
   { id: 'bullbar', name: 'Puskurisuoja', max: 1, prices: [600], info: () => 'Putkipuskuri keulaan' },
   { id: 'lightbar', name: 'Lisävalot', max: 1, prices: [900], info: () => 'Valaisee tien hämärässä ja yöllä' },

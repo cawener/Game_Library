@@ -533,6 +533,10 @@ class Sound {
   // Mudan litinä / suon lotina / hangen narskahdus kuopassa.
   squelch(kind) {
     if (!this.ctx) return;
+    if (kind === 'water') {
+      this.tick(0.07 + Math.random() * 0.05, 700 + Math.random() * 500, 0.12);
+      return;
+    }
     if (kind === 'snow' || kind === 'sand') {
       this.tick(0.05 + Math.random() * 0.05, kind === 'snow' ? 2600 : 1600, 0.06);
       return;

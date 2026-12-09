@@ -182,6 +182,7 @@ function honk() {
   for (const b of game.birds) {
     if (!b.fly && Math.abs(b.x - x) < 30) b.delay = Math.min(b.delay, Math.random() * 0.25), (b.scare = true);
   }
+  scareAnimals(x);
 }
 const soundBtn = document.getElementById('btn-sound');
 soundBtn.addEventListener('click', (e) => {
@@ -290,6 +291,12 @@ function buildWorld(levelId, fixedSeed) {
   game.pit = null;
   game.pitWarned = null;
   game.pitIn = null;
+  game.drown = 0;
+  game.drownWarned = false;
+  game.animals = [];
+  game.animalNextX = SPAWN_X + 140 + Math.random() * 120;
+  game.towed = false;
+  game.committed = null;
   game.splats = [];
   game.runSteps = 0;
   game.ghostRec = [];
@@ -341,7 +348,7 @@ function startRun(daily) {
 }
 
 const DIRT_COLORS = { grass: '#4e3f26', mud: '#3d2f1a', sand: '#b89c68', snow: '#eef3f8' };
-const DIRT_RATE = { grass: 0.0035, mud: 0.014, sand: 0.006, snow: 0.007, rock: 0.002 };
+const DIRT_RATE = { water: 0, grass: 0.0035, mud: 0.014, sand: 0.006, snow: 0.007, rock: 0.002 };
 const COMBO_GAP = 1.3; // s: kolikkosarja katkeaa, jos seuraavaa ei tule tässä ajassa
 const COMBO_MIN = 8;
 
@@ -360,6 +367,8 @@ function runSnapshot() {
     pits: game.run.pits,
     crates: game.run.crates || 0,
     beatGhost: !!game.run.beatGhost,
+    fords: game.run.fords || 0,
+    animals: game.run.animals || 0,
   };
 }
 
@@ -428,15 +437,15 @@ function crash(reason) {
 
 // Tallennetaan kolikot ja ennätys heti, ettei mitään menetetä.
 function commitRun() {
-  save.coins += game.runCoins;
+  // Hinauksen jälkeen ajo tallennetaan uudelleen: lisätään vain erotus.
+  const prev = game.committed || { coins: 0, distance: 0, flips: 0, km: 0 };
   const st = save.stats;
-  st.runs += 1;
-  st.distance += game.distance;
-  st.flips += game.run.flips;
-  st.coins += game.runCoins;
+  if (!game.committed) st.runs += 1;
+  st.distance += game.distance - prev.distance;
+  st.flips += game.run.flips - prev.flips;
   st.maxStage = Math.max(st.maxStage, game.stage + 1);
   if (game.daily) {
-    save.daily.runs = (save.daily.runs || 0) + 1;
+    if (!game.committed) save.daily.runs = (save.daily.runs || 0) + 1;
     if (game.distance > save.daily.best) {
       save.daily.best = game.distance;
       game.newRecord = true;
@@ -450,10 +459,14 @@ function commitRun() {
   }
   if (game.newRecord) saveGhost();
   for (const a of checkAchievements(save, runSnapshot())) unlockAchievement(a);
+  // Kolikot vasta lopuksi, jotta saavutuspalkinnot tulevat mukaan
+  save.coins += game.runCoins - prev.coins;
+  st.coins += game.runCoins - prev.coins;
   const cs = (save.carStats[save.car] = save.carStats[save.car] || { best: 0, km: 0, runs: 0 });
   cs.best = Math.max(cs.best, game.distance);
-  cs.km += game.distance / 1000;
-  cs.runs += 1;
+  cs.km += (game.distance - prev.distance) / 1000;
+  if (!game.committed) cs.runs += 1;
+  game.committed = { coins: game.runCoins, distance: game.distance, flips: game.run.flips };
   writeSave(save);
 }
 
@@ -567,7 +580,12 @@ function showGameOver() {
   stat('Pisin keulinta', `${r.maxWheelie.toFixed(1)} m`, r.newWheelie);
   stat('Voltit', String(r.flips));
   stat('Kivikot', String(r.rocks));
+  if (r.fords) stat('Kahlaamot', String(r.fords));
+  if (r.animals) stat('Säikytetyt', String(r.animals));
   box.append(stats);
+  const prof = el('canvas', 'run-profile');
+  box.append(prof);
+  requestAnimationFrame(() => drawRunProfile(prof));
   box.append(el('h2', null, 'Tehtävät'));
   box.append(renderMissions(save, runSnapshot()));
   const actions = el('div', 'g-actions');
@@ -577,7 +595,15 @@ function showGameOver() {
   share.onclick = () => shareResult(share);
   const again = el('button', 'primary', 'Aja uudelleen');
   again.onclick = () => startRun(game.daily);
-  actions.append(garage, share, again);
+  actions.append(garage, share);
+  if (!game.towed && game.crashReason !== 'Ajo keskeytetty') {
+    const tow = el('button', 'tow', `🚛 Hinaus ja jatka (${towCost()})`);
+    tow.disabled = !canTow();
+    if (!canTow()) tow.title = 'Kolikot eivät riitä';
+    tow.onclick = towAndContinue;
+    actions.append(tow);
+  }
+  actions.append(again);
   box.append(actions);
   panel.append(box);
   overlay.classList.remove('hidden');
@@ -649,6 +675,8 @@ const HELP_TIPS = [
   'Muta, suo, upottava hiekka ja hanki: 4H-vaihteella renkaat kaivautuvat – kytke 4L tai vedä vinssillä.',
   'Pitkä ilmalento ja voltit antavat bonuskolikoita.',
   'Haamuauto ajaa ennätysajosi uudelleen – ohita se!',
+  'Kahlaamoissa aja rauhassa: keula-aalto nostaa vettä ilmanottoon. Snorkkeli pitää moottorin kuivana.',
+  'Hirvi tai poro tiellä? Tööttää (T), niin se väistää – ja saat kolikoita.',
   'Maasto vaikeutuu 400 m välein (vaihe). Jokaisesta vaiheesta saa bonuksen.',
   'Osta tallista isommat renkaat (35"), korotussarja ja vinssi kivikoita varten.',
 ];
@@ -722,7 +750,11 @@ function step() {
   game.pit = pit;
 
   car.capture();
-  car.update({ gas: inp.gas, brake: inp.brake, low: game.low, winch, noFuel, mud, mudResist: pit ? pit.resist : 0 });
+  const drowned = game.drown > 0.45;
+  car.update({
+    gas: inp.gas, brake: inp.brake, low: game.low, winch, noFuel: noFuel || drowned,
+    mud, mudResist: pit ? pit.resist : 0, mudDig: !pit || pit.kind !== 'water',
+  });
   game.world.step(DT, 10, 4);
   const x = car.position.x;
   terrain.update(x);
@@ -731,6 +763,8 @@ function step() {
   if (playing) {
     game.distance = Math.max(game.distance, Math.floor(x - SPAWN_X));
     recordGhost();
+    updateWater(pit);
+    updateAnimals();
     if (game.ghost && !game.ghostPassed && game.distance > game.ghost.d) {
       game.ghostPassed = true;
       game.run.beatGhost = true;
@@ -762,7 +796,7 @@ function step() {
 
     // Lika kertyy maassa ajaessa, eniten sutiessa ja suolla
     if (!car.airborne) {
-      const surf = game.pit ? 'mud' : terrain.isRocky(x) ? 'rock' : LEVEL_SURFACE[game.levelId];
+      const surf = game.pit ? (game.pit.kind === 'water' ? 'water' : 'mud') : terrain.isRocky(x) ? 'rock' : LEVEL_SURFACE[game.levelId];
       const spin = Math.abs(-car.wheels[0].getAngularVelocity() * cfg.wheelRadius - car.forwardSpeed());
       const v = Math.abs(car.forwardSpeed());
       car.dirt = Math.min(1, car.dirt + (DIRT_RATE[surf] || 0.003) * (1 + game.mud * 4) * Math.min(1.5, v / 6 + spin / 4 + game.mud) * DT);
@@ -874,13 +908,20 @@ function step() {
       if (ahead && ahead.start > x && ahead !== game.pitWarned) {
         game.pitWarned = ahead;
         const tips = save.tips.pit || 0;
-        if (tips < 6 && !game.low) {
+        if (ahead.kind === 'water') {
+          if ((save.tips.water || 0) < 5 && !cfg.model.electric) {
+            showToast(cfg.snorkel ? 'Kahlaamo edessä – snorkkeli pitää veden poissa' : 'Kahlaamo! Syvä vesi ilmanottoon sammuttaa moottorin', 3);
+            save.tips.water = (save.tips.water || 0) + 1;
+            writeSave(save);
+          }
+        } else if (tips < 6 && !game.low) {
           showToast(`${PIT_LOOK[ahead.kind].name} edessä! 4L (S / ↓)${cfg.hasWinch ? ' tai vinssi' : ''}`, 3);
           save.tips.pit = tips + 1;
           writeSave(save);
         }
       }
-      game.run.pits = terrain.pits.filter((p) => p.end < x && p.start > SPAWN_X).length;
+      game.run.pits = terrain.pits.filter((p) => p.end < x && p.start > SPAWN_X && p.kind !== 'water').length;
+      game.run.fords = terrain.pits.filter((p) => p.end < x && p.kind === 'water').length;
       // Kuopasta selviämisen bonus (syvemmästä enemmän)
       if (game.pit && game.mud > 0.15) game.pitIn = game.pit;
       if (game.pitIn && x > game.pitIn.end + 0.5) {
@@ -888,7 +929,7 @@ function step() {
         game.pitIn = null;
         const bonus = Math.round(15 + pq.depth * 30);
         game.runCoins += bonus;
-        const txt = { mud: 'MUDASTA YLÖS', bog: 'SUOSTA SELVITTY', sand: 'HIEKASTA IRTI', snow: 'HANGEN LÄPI' }[pq.kind] || 'SELVITTY';
+        const txt = { water: 'KAHLATTU', mud: 'MUDASTA YLÖS', bog: 'SUOSTA SELVITTY', sand: 'HIEKASTA IRTI', snow: 'HANGEN LÄPI' }[pq.kind] || 'SELVITTY';
         game.floaters.push({ x, y: car.position.y + 2, text: `${txt} +${bonus}`, t: 0, color: '#c8f08a' });
         sound.coin(25);
       }
@@ -1194,6 +1235,7 @@ function render() {
   ctx.scale(ppm, -ppm);
   ctx.translate(-camX, -camY);
   drawBirds(xMin, xMax);
+  drawAnimals(xMin, xMax);
   drawCrates(xMin, xMax);
   drawParticles();
   drawGhost();
@@ -1893,6 +1935,369 @@ function drawSplats() {
   game.splats = game.splats.filter((s) => s.t < s.life);
 }
 
+// ---------- Kahlaus ----------
+// Ilmanoton paikka korin koordinaatistossa: snorkkelilla katon tasalla.
+function intakePoint(cfg) {
+  const A = cfg.model.acc || {};
+  if (cfg.snorkel) return A.snorkel ? [A.snorkel[0], A.snorkel[2]] : [0.9, 1.05];
+  return A.snorkel ? [A.snorkel[0], A.snorkel[1]] : [0.9, 0.2];
+}
+
+function updateWater(pit) {
+  const { car, cfg, terrain } = game;
+  let under = false;
+  if (pit && pit.kind === 'water') {
+    // Vesi pesee loskan pois
+    if (game.mud > 0.3) car.dirt = Math.max(0, car.dirt - 0.12 * game.mud * DT);
+    if (!cfg.model.electric) {
+      const [ix, iy] = intakePoint(cfg);
+      const ip = car.chassis.getWorldPoint(planck.Vec2(ix, iy));
+      // Keula-aalto: kova vauhti nostaa vettä konepellille
+      const v = Math.abs(car.forwardSpeed());
+      game.bowWave = Math.min(0.5, Math.max(0, v - 2.5) * 0.06);
+      const excess = terrain.pitAt(ip.x) === pit ? terrain.pitSurface(pit, ip.x) + game.bowWave - ip.y : -1;
+      under = excess > 0;
+      game.drownRate = 0.6 + 6 * Math.max(0, excess);
+    }
+  }
+  if (under) {
+    game.drown += DT * game.drownRate;
+    if (!game.drownWarned) {
+      game.drownWarned = true;
+      showToast(cfg.snorkel ? 'Vettä ilmanottoon! Peruuta!' : 'Vettä ilmanottoon! Peruuta – snorkkeli auttaisi', 2.5);
+      sound.warn();
+    }
+    if (Math.random() < 0.15) sound.squelch('water');
+    if (game.drown > 1.1) crash('Moottori kasteli!');
+  } else {
+    game.drown = Math.max(0, game.drown - DT * 0.6);
+    if (game.drown === 0) game.drownWarned = false;
+  }
+}
+
+// ---------- Hirvet ja porot ----------
+const LEVEL_ANIMAL = { maaseutu: 'hirvi', suo: 'hirvi', tunturi: 'poro' };
+const ANIMAL_NAME = { hirvi: 'Hirvi', poro: 'Poro' };
+const ANIMAL_PENALTY = 40;
+const ANIMAL_BONUS = 15;
+
+function updateAnimals() {
+  const kind = LEVEL_ANIMAL[game.levelId];
+  if (!kind) return;
+  const { car, terrain } = game;
+  const x = car.position.x;
+  while (game.animalNextX < x + 60) {
+    const ax = game.animalNextX;
+    game.animalNextX += 260 + Math.random() * 220;
+    if (terrain.isRocky(ax) || terrain.isRocky(ax + 3) || terrain.pitsInRange(ax - 6, ax + 6).length) continue;
+    const slope = Math.abs(terrain.heightAt(ax + 1) - terrain.heightAt(ax - 1)) / 2;
+    if (slope > 0.3) continue;
+    game.animals.push({ x: ax, kind, state: 'idle', vx: 0, t: Math.random() * 5, fade: 1, warned: false });
+  }
+  const front = x + (game.cfg.model.length || 4.2) / 2;
+  for (const a of game.animals) {
+    a.t += DT;
+    if (a.state === 'idle') {
+      const dx = a.x - x;
+      if (!a.warned && dx > 0 && dx < 40) {
+        a.warned = true;
+        const tips = save.tips.animal || 0;
+        if (tips < 4) {
+          showToast(`${ANIMAL_NAME[a.kind]} tiellä! Tööttää: T / 📯`, 3);
+          save.tips.animal = tips + 1;
+          writeSave(save);
+        }
+      }
+      if (front > a.x - 0.9 && x < a.x + 1) {
+        const v = car.forwardSpeed();
+        if (v > 3) {
+          // Törmäys: auto pysähtyy rytinällä, eläin säikähtää karkuun (selviää säikähdyksellä).
+          const lv = car.chassis.getLinearVelocity();
+          for (const b of car.bodies) {
+            const bv = b.getLinearVelocity();
+            b.setLinearVelocity(planck.Vec2(bv.x * 0.3, bv.y));
+          }
+          const pen = Math.min(game.runCoins, ANIMAL_PENALTY);
+          game.runCoins -= pen;
+          game.shake = Math.max(game.shake, 0.3);
+          vibrate(120);
+          sound.thump(0.6, 90);
+          game.floaters.push({ x: a.x, y: car.position.y + 2.4, text: `${a.kind === 'poro' ? 'POROKOLARI' : 'HIRVIKOLARI'} −${pen}`, t: 0, color: '#ff7a6a' });
+          void lv;
+        }
+        a.state = 'flee';
+      }
+    } else {
+      a.vx = Math.min(8, a.vx + 14 * DT);
+      a.x += a.vx * DT;
+      a.fade = Math.max(0, a.fade - DT * 0.8);
+    }
+  }
+  game.animals = game.animals.filter((a) => a.fade > 0 && a.x > x - 40);
+}
+
+function scareAnimals(x) {
+  if (!game.animals) return;
+  for (const a of game.animals) {
+    const dx = a.x - x;
+    if (a.state !== 'idle' || dx < -2 || dx > 40) continue;
+    a.state = 'flee';
+    game.runCoins += ANIMAL_BONUS;
+    game.run.animals = (game.run.animals || 0) + 1;
+    save.stats.animals = (save.stats.animals || 0) + 1;
+    game.floaters.push({ x: a.x, y: game.terrain.heightAt(a.x) + 3, text: `TÖÖT! +${ANIMAL_BONUS}`, t: 0, color: '#ffe27a' });
+  }
+}
+
+function drawAnimals(xMin, xMax) {
+  for (const a of game.animals || []) {
+    if (a.x < xMin - 3 || a.x > xMax + 3) continue;
+    const gy = game.terrain.heightAt(a.x);
+    ctx.save();
+    // Karkuun lähtiessä eläin loikkii metsään (pienenee ja haalistuu)
+    const far = 1 - a.fade;
+    ctx.globalAlpha = a.fade;
+    ctx.translate(a.x, gy + far * 1.2);
+    const sc = (a.kind === 'poro' ? 0.8 : 1.15) * (1 - far * 0.35);
+    ctx.scale(sc, sc);
+    drawDeer(ctx, a);
+    ctx.restore();
+  }
+}
+
+// Sivuprofiili, pää vasemmalle (kohti tulevaa autoa); pakeneva kääntyy oikealle.
+function drawDeer(g, a) {
+  const moose = a.kind === 'hirvi';
+  const run = a.state === 'flee';
+  if (run) g.scale(-1, 1);
+  const body = moose ? '#4a3424' : '#7b6a58';
+  const dark = moose ? '#2e2016' : '#56483a';
+  const legH = moose ? 1.15 : 1.0;
+  const ph = run ? a.t * 14 : 0;
+  // Jalat
+  g.strokeStyle = dark;
+  g.lineWidth = 0.11;
+  g.lineCap = 'round';
+  const legs = [-0.55, -0.4, 0.45, 0.6];
+  legs.forEach((lx, i) => {
+    const sw = run ? Math.sin(ph + i * 1.6) * 0.35 : 0;
+    g.beginPath();
+    g.moveTo(lx, legH);
+    g.lineTo(lx + sw * 0.5, legH * 0.5);
+    g.lineTo(lx + sw, 0.02);
+    g.stroke();
+  });
+  // Runko (hirvellä korkea säkä)
+  g.fillStyle = body;
+  g.beginPath();
+  g.ellipse(0, legH + 0.32, 0.85, 0.38, 0, 0, Math.PI * 2);
+  g.fill();
+  if (moose) {
+    g.beginPath();
+    g.ellipse(-0.45, legH + 0.5, 0.42, 0.32, 0.3, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Kaula ja pää
+  const bob = run ? 0 : Math.sin(a.t * 1.3) * 0.08;
+  const hx = -1.15;
+  const hy = legH + (moose ? 0.75 : 0.95) + bob;
+  g.strokeStyle = body;
+  g.lineWidth = moose ? 0.32 : 0.24;
+  g.beginPath();
+  g.moveTo(-0.65, legH + 0.45);
+  g.lineTo(hx + 0.2, hy);
+  g.stroke();
+  g.fillStyle = moose ? dark : body;
+  g.beginPath();
+  g.ellipse(hx, hy - 0.05, moose ? 0.34 : 0.26, moose ? 0.17 : 0.13, -0.35, 0, Math.PI * 2);
+  g.fill();
+  if (!moose) {
+    // Valkoinen kaulus
+    g.fillStyle = '#e8e2d6';
+    g.beginPath();
+    g.ellipse(-0.82, legH + 0.55, 0.16, 0.22, 0.5, 0, Math.PI * 2);
+    g.fill();
+  } else {
+    // Parta
+    g.strokeStyle = dark;
+    g.lineWidth = 0.06;
+    g.beginPath();
+    g.moveTo(hx + 0.12, hy - 0.18);
+    g.lineTo(hx + 0.1, hy - 0.42);
+    g.stroke();
+  }
+  // Silmä
+  g.fillStyle = '#111';
+  g.beginPath();
+  g.arc(hx - 0.02, hy + 0.04, 0.035, 0, Math.PI * 2);
+  g.fill();
+  // Sarvet: hirvellä lapiot, porolla haarat
+  g.strokeStyle = moose ? '#c9b48a' : '#d8ccb2';
+  g.fillStyle = '#c9b48a';
+  g.lineWidth = 0.06;
+  const ax0 = hx + 0.18;
+  const ay0 = hy + 0.12;
+  if (moose) {
+    for (const s of [1, -0.6]) {
+      g.beginPath();
+      g.moveTo(ax0, ay0);
+      g.quadraticCurveTo(ax0 + 0.2 * s, ay0 + 0.25, ax0 + 0.55 * s, ay0 + 0.32);
+      g.lineTo(ax0 + 0.62 * s, ay0 + 0.55);
+      g.lineTo(ax0 + 0.42 * s, ay0 + 0.4);
+      g.lineTo(ax0 + 0.3 * s, ay0 + 0.58);
+      g.lineTo(ax0 + 0.15 * s, ay0 + 0.28);
+      g.closePath();
+      g.fill();
+    }
+  } else {
+    g.beginPath();
+    g.moveTo(ax0, ay0);
+    g.quadraticCurveTo(ax0 + 0.35, ay0 + 0.4, ax0 + 0.2, ay0 + 0.85);
+    g.moveTo(ax0 + 0.22, ay0 + 0.35);
+    g.lineTo(ax0 + 0.45, ay0 + 0.5);
+    g.moveTo(ax0 + 0.28, ay0 + 0.62);
+    g.lineTo(ax0 + 0.5, ay0 + 0.78);
+    g.moveTo(ax0 + 0.05, ay0 + 0.15);
+    g.lineTo(ax0 - 0.18, ay0 + 0.32);
+    g.stroke();
+  }
+  // Häntätupsu
+  g.fillStyle = moose ? dark : '#e8e2d6';
+  g.beginPath();
+  g.ellipse(0.85, legH + 0.42, 0.1, 0.06, 0.4, 0, Math.PI * 2);
+  g.fill();
+}
+
+// ---------- Hinausauto: jatka ajoa kerran kolikoilla ----------
+function towCost() {
+  return 100 + 30 * game.stage;
+}
+
+function canTow() {
+  return !game.towed && game.crashReason !== 'Ajo keskeytetty' && save.coins >= towCost();
+}
+
+function towAndContinue() {
+  if (!canTow()) return;
+  const cost = towCost();
+  save.coins -= cost;
+  game.towed = true;
+  const t = game.terrain;
+  // Turvallinen paikka: ennen kuoppaa tai kivikkoa, josta jäätiin
+  let x = game.car.position.x;
+  const pit = t.pitAt(x) || t.pitAt(x + 3);
+  if (pit) x = pit.start - 5;
+  const z = t.zoneAt(x) || t.zoneAt(x + 3);
+  if (z) x = z.start - 5;
+  x = Math.max(SPAWN_X, x);
+  const cfg = game.cfg;
+  const dirt = game.car.dirt;
+  const dirtColor = game.car.dirtColor;
+  game.car.destroy();
+  const y = t.heightAt(x) + cfg.wheelRadius - cfg.wheelY + 0.3;
+  game.car = new Vehicle(game.world, x, y, cfg, LEVELS[game.levelId]);
+  game.car.dirt = dirt;
+  game.car.dirtColor = dirtColor;
+  game.fuel = Math.max(game.fuel, 0.4);
+  game.upsideTimer = 0;
+  game.emptyTimer = 0;
+  game.stuckTimer = 0;
+  game.drown = 0;
+  game.sputtered = false;
+  game.airTime = 0;
+  game.flipAcc = 0;
+  game.wheelieStartX = null;
+  game.pitIn = null;
+  game.state = 'playing';
+  writeSave(save);
+  sound.start();
+  hideOverlay();
+  document.body.classList.add('driving');
+  showToast(`Hinausauto veti sinut tielle (−${cost})`, 2.5);
+}
+
+// ---------- Maastoprofiili tulosruudulle ----------
+function drawRunProfile(canvasEl) {
+  const t = game.terrain;
+  const best = currentBest();
+  const end = Math.max(300, Math.max(game.distance, best) * 1.12);
+  const dpr = window.devicePixelRatio || 1;
+  const cw = canvasEl.clientWidth || 440;
+  const ch = canvasEl.clientHeight || 90;
+  canvasEl.width = cw * dpr;
+  canvasEl.height = ch * dpr;
+  const g = canvasEl.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const N = 220;
+  const hs = [];
+  for (let i = 0; i <= N; i++) hs.push(t.heightAt(SPAWN_X + (end * i) / N));
+  const hMin = Math.min(...hs);
+  const hMax = Math.max(...hs);
+  const pad = 14;
+  const X = (d) => (d / end) * cw;
+  const Y = (h) => ch - 6 - ((h - hMin) / Math.max(1, hMax - hMin)) * (ch - pad - 12);
+  // Vaiheiden rajat
+  g.strokeStyle = 'rgba(0,0,0,0.08)';
+  g.lineWidth = 1;
+  for (let d = STAGE_LEN; d < end; d += STAGE_LEN) {
+    g.beginPath();
+    g.moveTo(X(d), 0);
+    g.lineTo(X(d), ch);
+    g.stroke();
+  }
+  // Maasto: ajettu osuus tummempi
+  const drawArea = (from, to, color) => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(X(from), ch);
+    for (let i = 0; i <= N; i++) {
+      const d = (end * i) / N;
+      if (d < from || d > to) continue;
+      g.lineTo(X(d), Y(hs[i]));
+    }
+    g.lineTo(X(Math.min(to, end)), ch);
+    g.closePath();
+    g.fill();
+  };
+  drawArea(0, end, 'rgba(120,110,90,0.35)');
+  drawArea(0, game.distance, LEVELS[game.levelId].colors.dirtTop || '#6d5a3a');
+  // Kivikot ja kuopat
+  for (const z of t.zones) {
+    if (z.start - SPAWN_X > end) break;
+    g.fillStyle = 'rgba(70,70,70,0.75)';
+    g.fillRect(X(z.start - SPAWN_X), ch - 5, Math.max(2, X(z.end - z.start)), 5);
+  }
+  for (const p of t.pits) {
+    if (p.start - SPAWN_X > end) break;
+    g.fillStyle = p.kind === 'water' ? '#3f86c4' : PIT_LOOK[p.kind].fill;
+    const px = X((p.start + p.end) / 2 - SPAWN_X);
+    g.beginPath();
+    g.arc(px, Y(t.heightAt((p.start + p.end) / 2)) - 4, 3.2, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Ennätys ja tämä ajo
+  g.font = '700 11px system-ui, sans-serif';
+  g.textBaseline = 'top';
+  if (best > 0) {
+    g.strokeStyle = '#e0a400';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(X(best), 2);
+    g.lineTo(X(best), ch);
+    g.stroke();
+    g.fillStyle = '#b58400';
+    g.textAlign = X(best) > cw - 60 ? 'right' : 'left';
+    g.fillText(`🏁 ${best} m`, X(best) + (g.textAlign === 'right' ? -4 : 4), 2);
+  }
+  const cx = X(game.distance);
+  const cy = Y(t.heightAt(SPAWN_X + game.distance));
+  g.fillStyle = '#c62a1e';
+  g.font = '800 15px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('✕', cx, cy - 9);
+}
+
 function drawHud() {
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.45)';
@@ -2041,7 +2446,10 @@ function drawHud() {
   if (game.pit && game.mud > 0.25) {
     const name = PIT_LOOK[game.pit.kind].name.toUpperCase();
     const warn = !game.low && Math.floor(game.time * 3) % 2 === 0;
-    badge(game.low ? name : `${name} – 4L!`, warn ? '#c62a1e' : 'rgba(90,60,30,0.75)');
+    if (game.pit.kind === 'water') {
+      const blink = game.drown > 0 && Math.floor(game.time * 5) % 2 === 0;
+      badge(game.drown > 0 ? 'VETTÄ IMUUN!' : name, blink ? '#c62a1e' : 'rgba(30,80,130,0.8)');
+    } else badge(game.low ? name : `${name} – 4L!`, warn ? '#c62a1e' : 'rgba(90,60,30,0.75)');
   }
   if (game.cfg.hasWinch) {
     if (game.car.winchTarget) badge('VINSSI VETÄÄ', '#2f8f3a');

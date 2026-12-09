@@ -357,7 +357,8 @@ class Vehicle {
     this.inMud = mud;
     if (mud > 0) {
       // 4H: renkaat sutivat ja kaivautuvat -> vääntö katoaa ja auto uppoaa syvemmälle
-      const spin = (gas || reverse) && !low ? 1 : 0;
+      // Vedessä pohja kantaa: ei kaivautumista, vain vastus.
+      const spin = (gas || reverse) && !low && input.mudDig !== false ? 1 : 0;
       if (spin) torque *= Math.max(0.05, 1 - 1.3 * mud);
       // Vinssi vetää auton ylös kuopasta, jolloin renkaat eivät kaivaudu.
       const dig = spin && !(input.winch && cfg.hasWinch);
